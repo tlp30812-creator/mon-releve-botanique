@@ -1,0 +1,5045 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Relevé Botanique & Plan IGN — GPS, Stylet & Dessin</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+  <style>
+    :root {
+      --primary: #16a34a;
+      --primary-hover: #15803d;
+      --blue: #2563eb;
+      --blue-hover: #1d4ed8;
+      --orange: #ea580c;
+      --purple: #7c3aed;
+      --slate-900: #0f172a;
+      --slate-800: #1e293b;
+      --slate-700: #334155;
+      --glass-bg: rgba(255, 255, 255, 0.92);
+      --glass-border: rgba(255, 255, 255, 0.72);
+      --shadow-float: 0 10px 28px rgba(15, 23, 42, 0.16);
+      --shadow-dropdown: 0 14px 34px rgba(15, 23, 42, 0.22);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #e2e8f0; }
+
+    #map {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    body.drawing-active #map,
+    body.drawing-active .leaflet-container {
+      touch-action: none !important;
+      cursor: crosshair !important;
+    }
+
+    .top-bar {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--glass-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--glass-border);
+      padding: 7px 10px;
+      border-radius: 18px;
+      box-shadow: var(--shadow-float);
+      max-width: calc(100vw - 16px);
+    }
+
+    .nav-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .folder-select {
+      padding: 7px 10px;
+      border-radius: 11px;
+      border: 1.5px solid #cbd5e1;
+      background: #ffffff;
+      color: var(--slate-900);
+      font-size: 13px;
+      font-weight: 700;
+      max-width: 175px;
+      cursor: pointer;
+    }
+
+    .dropdown {
+      position: relative;
+      display: inline-flex;
+      touch-action: manipulation;
+    }
+
+    .dropdown-trigger {
+      background: #f1f5f9;
+      color: var(--slate-800);
+      border: 1px solid #e2e8f0;
+      padding: 7px 10px;
+      border-radius: 11px;
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .dropdown-trigger:hover,
+    .dropdown.open .dropdown-trigger {
+      background: #e2e8f0;
+      border-color: #cbd5e1;
+      color: var(--slate-900);
+    }
+    .dropdown-trigger .caret {
+      font-size: 10px;
+      opacity: 0.7;
+      transition: transform 0.15s;
+    }
+    .dropdown.open .dropdown-trigger .caret {
+      transform: rotate(180deg);
+    }
+    .dropdown-trigger.has-active-parcelle {
+      background: #fff7ed;
+      border-color: #fdba74;
+      color: #9a3412;
+    }
+    .dropdown-trigger.has-active-draw {
+      background: #eff6ff;
+      border-color: #93c5fd;
+      color: #1e40af;
+    }
+
+    .dropdown-menu {
+      display: none;
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 0;
+      min-width: 275px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 8px;
+      box-shadow: var(--shadow-dropdown);
+      z-index: 1200;
+      flex-direction: column;
+      gap: 4px;
+      animation: dropdownFade 0.15s ease-out;
+    }
+    .dropdown-menu.align-right {
+      left: auto;
+      right: 0;
+    }
+    .dropdown.open .dropdown-menu {
+      display: flex;
+    }
+
+    @keyframes dropdownFade {
+      from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .dropdown-section-title {
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #94a3b8;
+      padding: 6px 10px 3px;
+    }
+
+    .dropdown-item {
+      width: 100%;
+      background: transparent;
+      color: var(--slate-800);
+      border: none;
+      border-radius: 9px;
+      padding: 10px 11px;
+      font-size: 13px;
+      font-weight: 600;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .dropdown-item:hover {
+      background: #f1f5f9;
+      color: var(--slate-900);
+    }
+    .dropdown-item .item-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .dropdown-item .item-hint {
+      font-size: 11px;
+      color: #64748b;
+      font-weight: 500;
+    }
+
+    .dropdown-divider {
+      height: 1px;
+      background: #e2e8f0;
+      margin: 4px 6px;
+    }
+
+    .dropdown-search-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px;
+    }
+    .dropdown-search-row input {
+      flex: 1;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 14px;
+      outline: none;
+      min-width: 150px;
+    }
+    .dropdown-search-row input:focus {
+      border-color: var(--blue);
+    }
+
+    .dropdown-slider-box {
+      padding: 8px 10px;
+      background: #f8fafc;
+      border-radius: 10px;
+      border: 1px solid #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .dropdown-slider-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--slate-700);
+    }
+    .dropdown-slider-box input[type="range"] {
+      width: 100%;
+      padding: 0;
+      cursor: pointer;
+      accent-color: var(--orange);
+    }
+
+    .color-swatches-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 10px;
+      flex-wrap: wrap;
+    }
+    .color-swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 0 1.5px #cbd5e1;
+      cursor: pointer;
+      padding: 0;
+      transition: transform 0.12s, box-shadow 0.12s;
+    }
+    .color-swatch.active {
+      transform: scale(1.18);
+      box-shadow: 0 0 0 2.5px #0f172a;
+    }
+
+    button {
+      border: none;
+      padding: 7px 10px;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: transform 0.12s, background 0.18s, box-shadow 0.18s;
+      touch-action: manipulation;
+    }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.42; cursor: not-allowed; transform: none; }
+
+    .btn-photo {
+      background: linear-gradient(135deg, #059669, #10b981);
+      color: white;
+      box-shadow: 0 2px 8px rgba(5, 150, 105, 0.3);
+    }
+    .btn-photo:hover { background: linear-gradient(135deg, #047857, #059669); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #16a34a, #22c55e);
+      color: white;
+      box-shadow: 0 2px 8px rgba(22, 163, 74, 0.28);
+    }
+    .btn-primary:hover { background: linear-gradient(135deg, #15803d, #16a34a); }
+
+    .btn-blue { background: var(--blue); color: white; }
+    .btn-blue:hover { background: var(--blue-hover); }
+    .btn-dark { background: var(--slate-700); color: white; }
+    .btn-dark:hover { background: var(--slate-800); }
+    .btn-purple { background: #7c3aed; color: white; }
+    .btn-purple:hover { background: #6d28d9; }
+    .btn-excel { background: #15803d; color: white; }
+    .btn-excel:hover { background: #166534; }
+    .btn-parcelle { background: var(--orange); color: white; }
+    .btn-parcelle:hover { background: #c2410c; }
+    .btn-export { background: #0f766e; color: white; }
+    .btn-export:hover { background: #115e59; }
+    .btn-danger { background: #dc2626; color: white; }
+    .btn-danger:hover { background: #b91c1c; }
+    .btn-undo {
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+    }
+    .btn-undo:hover:not(:disabled) { background: #fde68a; }
+
+    .leaflet-top.leaflet-right {
+      top: 96px;
+      right: 10px;
+    }
+    .leaflet-control-layers {
+      border-radius: 12px !important;
+      border: 1px solid #e2e8f0 !important;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14) !important;
+      padding: 4px 6px !important;
+    }
+
+    #banner-mode {
+      display: none;
+      position: fixed;
+      top: 96px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1050;
+      background: #f59e0b;
+      color: #0f172a;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 12.5px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+      max-width: 94%;
+      text-align: center;
+    }
+
+    #drawing-toolbar {
+      display: none;
+      position: fixed;
+      top: 96px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1080;
+      background: rgba(15, 23, 42, 0.95);
+      backdrop-filter: blur(10px);
+      color: #ffffff;
+      border: 1.5px solid #3b82f6;
+      padding: 8px 12px;
+      border-radius: 16px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      max-width: 96vw;
+      font-size: 12.5px;
+      font-weight: 700;
+      touch-action: manipulation;
+    }
+
+    #parcelle-badge {
+      display: none;
+      position: fixed;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1050;
+      background: rgba(15, 23, 42, 0.94);
+      backdrop-filter: blur(10px);
+      color: #fed7aa;
+      border: 1.5px solid #f97316;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+      align-items: center;
+      gap: 8px;
+      max-width: 95%;
+    }
+    #parcelle-badge-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    #gps-accuracy-badge {
+      position: fixed;
+      bottom: 58px;
+      left: 12px;
+      z-index: 1000;
+      background: rgba(15, 23, 42, 0.92);
+      color: #f8fafc;
+      border: 1px solid rgba(255,255,255,0.2);
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+      cursor: pointer;
+    }
+    #gps-accuracy-badge.gps-good { border-color: #22c55e; color: #bbf7d0; }
+    #gps-accuracy-badge.gps-medium { border-color: #f59e0b; color: #fde68a; }
+    #gps-accuracy-badge.gps-error { border-color: #ef4444; color: #fecaca; }
+
+    .plant-dot {
+      border-radius: 50%;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.55);
+      cursor: grab;
+      transition: transform 0.2s;
+    }
+    .plant-dot:active { cursor: grabbing; }
+
+    .plant-dot.highlighted {
+      border: 4px solid #facc15;
+      box-shadow: 0 0 0 8px rgba(250, 204, 21, 0.45), 0 0 20px rgba(250, 204, 21, 0.95);
+      transform: scale(1.35);
+    }
+
+    .plant-label {
+      background: rgba(15, 23, 42, 0.9);
+      color: #fff;
+      border: 1px solid #4ade80;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .edge-measure-label {
+      background: rgba(255, 255, 255, 0.95);
+      color: #0f172a;
+      border: 1px solid #64748b;
+      border-radius: 5px;
+      padding: 1px 5px;
+      font-size: 10.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.18);
+      pointer-events: none;
+      text-align: center;
+    }
+
+    .draw-measure-label {
+      background: rgba(15, 23, 42, 0.9);
+      color: #ffffff;
+      border: 1px solid #93c5fd;
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.22);
+      pointer-events: none;
+      text-align: center;
+    }
+
+    .map-text-note {
+      background: rgba(255, 255, 255, 0.96);
+      color: #0f172a;
+      border: 1.5px solid #2563eb;
+      border-radius: 8px;
+      padding: 3px 8px;
+      font-size: 12px;
+      font-weight: 800;
+      white-space: nowrap;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.2);
+      cursor: move;
+    }
+
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.62);
+      backdrop-filter: blur(4px);
+      z-index: 2000;
+      justify-content: center;
+      align-items: center;
+      padding: 10px;
+      overscroll-behavior: contain;
+    }
+    .modal-box {
+      background: #ffffff;
+      width: 100%;
+      max-width: 680px;
+      max-height: 88dvh;
+      border-radius: 18px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 18px;
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.35);
+      border: 1px solid #e2e8f0;
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 11px;
+      margin-bottom: 14px;
+      gap: 8px;
+    }
+    .modal-header h2 { font-size: 17px; color: #0f172a; font-weight: 700; }
+    .close-btn {
+      background: #f1f5f9;
+      color: #475569;
+      padding: 7px 11px;
+      border-radius: 8px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .close-btn:hover { background: #e2e8f0; color: #0f172a; }
+
+    .folder-manager-panel {
+      background: #f5f3ff;
+      border: 1px solid #ddd6fe;
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 14px;
+    }
+    .folder-manager-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .folder-chips {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .folder-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 20px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #1e293b;
+    }
+    .folder-pill.active {
+      background: #7c3aed;
+      border-color: #6d28d9;
+      color: #ffffff;
+    }
+    .folder-pill button {
+      padding: 2px 6px;
+      font-size: 11px;
+      border-radius: 10px;
+    }
+
+    .photo-preview {
+      width: 100%;
+      max-height: 200px;
+      object-fit: cover;
+      border-radius: 12px;
+      margin-bottom: 10px;
+      border: 1px solid #cbd5e1;
+      background: #f1f5f9;
+    }
+    .photo-gps-info {
+      font-size: 12px;
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+      padding: 8px 12px;
+      border-radius: 10px;
+      margin-bottom: 12px;
+      font-weight: 600;
+    }
+    .photo-source-actions {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .organ-select { margin-bottom: 12px; }
+    .suggestions-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+    .suggestion-card {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 11px 14px;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 10px;
+      cursor: pointer;
+      background: #f8fafc;
+      transition: all 0.15s;
+      gap: 8px;
+    }
+    .suggestion-card:hover { border-color: #16a34a; background: #f0fdf4; }
+    .score-pill {
+      background: #dcfce7;
+      color: #166534;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+    .cors-help-box {
+      font-size: 12px;
+      line-height: 1.45;
+      background: #fffbeb;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-top: 8px;
+      display: none;
+    }
+
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .form-group { display: flex; flex-direction: column; gap: 5px; position: relative; }
+    .form-group.full { grid-column: span 2; }
+    label { font-size: 11.5px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.03em; }
+    input, select, textarea {
+      padding: 10px 12px;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 9px;
+      font-size: 16px;
+      background: #ffffff;
+      color: #0f172a;
+      transition: border-color 0.18s;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+    textarea { resize: vertical; min-height: 85px; }
+
+    .circ-preview-note {
+      font-size: 11.5px;
+      color: #15803d;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    .local-species-box {
+      grid-column: span 2;
+      background: #f0fdf4;
+      border: 1px solid #86efac;
+      border-radius: 10px;
+      padding: 10px;
+      display: none;
+    }
+    .local-species-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #166534;
+      margin-bottom: 6px;
+    }
+    .local-species-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .species-chip {
+      background: #ffffff;
+      border: 1px solid #16a34a;
+      color: #14532d;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .species-chip:hover {
+      background: #16a34a;
+      color: #ffffff;
+    }
+
+    .web-photo-box {
+      grid-column: span 2;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 10px;
+      display: none;
+    }
+    .web-photo-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: #334155;
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+    .web-photo-img {
+      width: 100%;
+      max-height: 190px;
+      object-fit: cover;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+    }
+
+    .auto-status {
+      font-size: 12px;
+      color: #047857;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      padding: 7px 11px;
+      border-radius: 8px;
+      margin-bottom: 10px;
+      display: none;
+      font-weight: 600;
+    }
+
+    .tabs { display: flex; gap: 8px; margin-bottom: 15px; border-bottom: 2px solid #e2e8f0; }
+    .tab {
+      padding: 8px 14px;
+      cursor: pointer;
+      font-weight: 600;
+      color: #64748b;
+      border-bottom: 3px solid transparent;
+      margin-bottom: -2px;
+      font-size: 13.5px;
+    }
+    .tab.active { color: #16a34a; border-bottom-color: #16a34a; }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    .filter-bar { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
+    .extra-filters-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+      background: #f8fafc;
+      padding: 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+    }
+    .extra-filters-grid input, .extra-filters-grid select {
+      padding: 8px 10px;
+      font-size: 14px;
+      width: 100%;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border: 1px solid #e2e8f0; padding: 8px; text-align: left; }
+    th { background: #f8fafc; color: #334155; font-weight: 700; }
+    tbody tr.clickable-row { cursor: pointer; }
+    tbody tr.clickable-row:hover { background: #eff6ff; }
+    .badge {
+      padding: 3px 9px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 700;
+      color: white;
+      white-space: nowrap;
+    }
+    .badge-arbre { background: #15803d; }
+    .badge-arbuste { background: #0284c7; }
+    .badge-vivace { background: #d97706; }
+
+    .export-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 14px;
+      background: #f8fafc;
+      margin-bottom: 12px;
+    }
+    .export-card h3 { font-size: 14px; color: #0f172a; margin-bottom: 6px; }
+    .export-card p { font-size: 12.5px; color: #475569; margin-bottom: 10px; line-height: 1.4; }
+    .export-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .parcelle-bottom-stack {
+      margin-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .parcelle-draft-box {
+      background: #eff6ff;
+      border: 1.5px solid #3b82f6;
+      border-radius: 12px;
+      padding: 12px;
+      display: none;
+    }
+    .parcelle-list-box {
+      background: #fff7ed;
+      border: 1px solid #fdba74;
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: #7c2d12;
+    }
+    .saved-parcelle-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #ffffff;
+      border: 1px solid #fed7aa;
+      border-radius: 9px;
+      padding: 8px 10px;
+      margin-top: 6px;
+      gap: 8px;
+    }
+
+    .drawing-list-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+
+
+    /* BANQUE DE PHOTOS DU PROJET */
+    .photobank-toolbar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 14px;
+    }
+    .photobank-stats {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #166534;
+      margin-left: auto;
+    }
+    .photobank-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .photobank-card {
+      background: #ffffff;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+      transition: transform 0.15s, border-color 0.15s;
+    }
+    .photobank-card:hover {
+      border-color: #10b981;
+      transform: translateY(-2px);
+    }
+    .photobank-thumb-wrap {
+      position: relative;
+      width: 100%;
+      height: 140px;
+      background: #f1f5f9;
+      cursor: zoom-in;
+      overflow: hidden;
+    }
+    .photobank-thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .photobank-badge-tag {
+      position: absolute;
+      top: 7px;
+      left: 7px;
+      background: rgba(15, 23, 42, 0.82);
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 3px 7px;
+      border-radius: 6px;
+    }
+    .photobank-card-body {
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+    .photobank-caption-input {
+      width: 100%;
+      padding: 6px 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      background: #f8fafc;
+    }
+    .photobank-caption-input:focus {
+      background: #ffffff;
+      border-color: #10b981;
+    }
+    .photobank-meta {
+      font-size: 11px;
+      color: #64748b;
+      line-height: 1.35;
+    }
+    .photobank-card-actions {
+      display: flex;
+      gap: 5px;
+      margin-top: auto;
+      padding-top: 4px;
+    }
+    .photobank-card-actions button {
+      flex: 1;
+      justify-content: center;
+      padding: 5px 6px;
+      font-size: 11px;
+    }
+    .lightbox-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.92);
+      z-index: 3000;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+    }
+    .lightbox-overlay img {
+      max-width: 95vw;
+      max-height: 76dvh;
+      border-radius: 12px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+      object-fit: contain;
+    }
+    .lightbox-info {
+      color: #f8fafc;
+      margin-top: 12px;
+      text-align: center;
+      font-size: 13.5px;
+      max-width: 720px;
+    }
+    .plant-attached-photos {
+      grid-column: span 2;
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      border-radius: 10px;
+      padding: 10px;
+      display: none;
+    }
+    .plant-attached-thumbs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 6px;
+    }
+    .plant-attached-thumbs img {
+      width: 68px;
+      height: 68px;
+      object-fit: cover;
+      border-radius: 8px;
+      border: 1.5px solid #16a34a;
+      cursor: zoom-in;
+    }
+
+    @media (max-width: 820px) {
+      .top-bar {
+        top: max(8px, env(safe-area-inset-top));
+        padding: 6px 8px;
+        border-radius: 14px;
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+      .folder-select {
+        max-width: 124px;
+        padding: 6px 8px;
+        font-size: 12px;
+      }
+      .dropdown-trigger, button {
+        padding: 6px 8px;
+        font-size: 12px;
+      }
+      .btn-label-desktop {
+        display: none;
+      }
+      .dropdown-menu {
+        position: fixed;
+        top: 86px;
+        left: 3%;
+        right: 3%;
+        width: 94%;
+        min-width: unset;
+        max-height: 70dvh;
+        overflow-y: auto;
+      }
+      .leaflet-top.leaflet-right {
+        top: 98px;
+      }
+      #banner-mode, #drawing-toolbar {
+        top: 98px;
+        font-size: 12px;
+      }
+      .form-grid { grid-template-columns: 1fr; }
+      .form-group.full, .local-species-box, .web-photo-box { grid-column: span 1; }
+      #gps-accuracy-badge { bottom: 54px; }
+    }
+  </style>
+</head>
+<body>
+
+  <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;" onchange="handlePhotoSelected(event)" />
+  <input type="file" id="galleryInput" accept="image/*" style="display:none;" onchange="handlePhotoSelected(event)" />
+  <input type="file" id="photoBankGalleryInput" accept="image/*" multiple style="display:none;" onchange="handlePhotoBankFilesSelected(event)" />
+  <input type="file" id="photoBankCameraInput" accept="image/*" capture="environment" style="display:none;" onchange="handlePhotoBankFilesSelected(event)" />
+
+  <header class="top-bar">
+    <div class="nav-group">
+      <select id="folderSelect" class="folder-select" onchange="switchActiveFolder(this.value)" title="Dossier / Projet actif"></select>
+      <button id="undoBtn" type="button" class="btn-undo" onclick="undoLastAction()" disabled title="Annuler la dernière action">
+        <span>↩️</span><span class="btn-label-desktop">Retour</span>
+      </button>
+    </div>
+
+    <div class="nav-group">
+      <div class="dropdown" id="dropdown-geo">
+        <button type="button" class="dropdown-trigger" onclick="toggleDropdown('dropdown-geo', event)">
+          <span>🧭</span><span>GPS</span><span class="caret">▼</span>
+        </button>
+        <div class="dropdown-menu">
+          <div class="dropdown-section-title">Rechercher une adresse</div>
+          <div class="dropdown-search-row">
+            <input id="placeSearchInput" type="text" placeholder="Ville, rue, lieu-dit..." onkeydown="if(event.key==='Enter'){searchPlace(); closeAllDropdowns();}" />
+            <button type="button" class="btn-blue" style="padding:8px 10px;" onclick="searchPlace(); closeAllDropdowns();" title="Rechercher">🔍</button>
+          </div>
+          <div class="dropdown-divider"></div>
+          <button type="button" class="dropdown-item" onclick="locateUser(true); closeAllDropdowns();">
+            <span class="item-left"><span>📍</span><span>Ma position GPS (Suivi continu)</span></span>
+            <span class="item-hint">Centrer</span>
+          </button>
+          <button type="button" class="dropdown-item" onclick="stopGpsWatch(); closeAllDropdowns();">
+            <span class="item-left"><span>⏸️</span><span>Mettre le GPS en pause</span></span>
+            <span class="item-hint">Batterie</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="dropdown" id="dropdown-cadastre">
+        <button id="parcelleDropdownBtn" type="button" class="dropdown-trigger" onclick="toggleDropdown('dropdown-cadastre', event)">
+          <span>📐</span><span id="parcelleBtnLabel">Parcelles</span><span class="caret">▼</span>
+        </button>
+        <div class="dropdown-menu">
+          <div class="dropdown-section-title">Parcelles cadastrales IGN</div>
+          <button type="button" class="dropdown-item" onclick="openParcelleModal(); closeAllDropdowns();">
+            <span class="item-left"><span>📐</span><span>Gérer les parcelles & bâti</span></span>
+            <span class="item-hint">Ouvrir</span>
+          </button>
+          <button type="button" class="dropdown-item" onclick="enablePickParcelleMode(); closeAllDropdowns();">
+            <span class="item-left"><span>👆</span><span>Pointer sur la carte</span></span>
+            <span class="item-hint">Clic</span>
+          </button>
+          <div class="dropdown-divider"></div>
+          <div class="dropdown-section-title">Affichage de la carte</div>
+          <div class="dropdown-slider-box">
+            <div class="dropdown-slider-header">
+              <span>Opacité du fond IGN</span>
+              <span id="bgOpacityValue">100%</span>
+            </div>
+            <input id="bgOpacitySlider" type="range" min="0" max="100" value="100" oninput="setBackgroundOpacity(this.value)" />
+          </div>
+        </div>
+      </div>
+
+      <div class="dropdown" id="dropdown-draw">
+        <button id="drawDropdownBtn" type="button" class="dropdown-trigger" onclick="toggleDropdown('dropdown-draw', event)">
+          <span>✏️</span><span id="drawBtnLabel">Dessin</span><span class="caret">▼</span>
+        </button>
+        <div class="dropdown-menu">
+          <div class="dropdown-section-title">Tracer (Stylet / Tactile / Souris)</div>
+          <button type="button" class="dropdown-item" onclick="startDrawingMode('polyline'); closeAllDropdowns();">
+            <span class="item-left"><span>📏</span><span>Ligne / Chemin mesuré</span></span>
+            <span class="item-hint">Points</span>
+          </button>
+          <button type="button" class="dropdown-item" onclick="startDrawingMode('polygon'); closeAllDropdowns();">
+            <span class="item-left"><span>⬠</span><span>Zone / Massif (m²)</span></span>
+            <span class="item-hint">Surface</span>
+          </button>
+          <button type="button" class="dropdown-item" onclick="startDrawingMode('freehand'); closeAllDropdowns();">
+            <span class="item-left"><span>✍️</span><span>Tracé libre au stylet</span></span>
+            <span class="item-hint">Main levée</span>
+          </button>
+          <button type="button" class="dropdown-item" onclick="startDrawingMode('text'); closeAllDropdowns();">
+            <span class="item-left"><span>🏷️</span><span>Annotation texte</span></span>
+            <span class="item-hint">Note carte</span>
+          </button>
+          <div class="dropdown-divider"></div>
+          <div class="dropdown-section-title">Couleur & style du trait</div>
+          <div class="color-swatches-row" id="drawColorSwatches">
+            <button type="button" class="color-swatch active" style="background:#2563eb;" onclick="setDrawColor('#2563eb', this)" title="Bleu"></button>
+            <button type="button" class="color-swatch" style="background:#dc2626;" onclick="setDrawColor('#dc2626', this)" title="Rouge"></button>
+            <button type="button" class="color-swatch" style="background:#16a34a;" onclick="setDrawColor('#16a34a', this)" title="Vert"></button>
+            <button type="button" class="color-swatch" style="background:#ea580c;" onclick="setDrawColor('#ea580c', this)" title="Orange"></button>
+            <button type="button" class="color-swatch" style="background:#7c3aed;" onclick="setDrawColor('#7c3aed', this)" title="Violet"></button>
+            <button type="button" class="color-swatch" style="background:#0f172a;" onclick="setDrawColor('#0f172a', this)" title="Noir"></button>
+          </div>
+          <div style="display:flex; gap:6px; padding:4px 8px;">
+            <select id="drawWeightSelect" style="flex:1; padding:6px 8px; font-size:13px;" onchange="drawStyle.weight = parseInt(this.value, 10)">
+              <option value="2">Fin (2 px)</option>
+              <option value="3" selected>Moyen (3 px)</option>
+              <option value="5">Épais (5 px)</option>
+              <option value="8">Marqueur (8 px)</option>
+            </select>
+            <select id="drawDashSelect" style="flex:1; padding:6px 8px; font-size:13px;" onchange="drawStyle.dashed = (this.value === 'dashed')">
+              <option value="solid" selected>Trait plein</option>
+              <option value="dashed">Pointillés</option>
+            </select>
+          </div>
+          <div class="dropdown-divider"></div>
+          <button type="button" class="dropdown-item" onclick="openDrawingsModal(); closeAllDropdowns();">
+            <span class="item-left"><span>🗂️</span><span>Gérer / Supprimer les tracés</span></span>
+            <span class="item-hint" id="drawCountHint">0</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="dropdown" id="dropdown-data">
+        <button type="button" class="dropdown-trigger" id="dataDropdownBtn" onclick="toggleDropdown('dropdown-data', event)">
+          <span>📂</span><span id="dataBtnLabel">Données</span><span class="caret">▼</span>
+        </button>
+        <div class="dropdown-menu align-right">
+          <div class="dropdown-section-title">Consultation & Dossiers</div>
+          <button type="button" class="dropdown-item" onclick="openPhotoBankModal(); closeAllDropdowns();">
+            <span class="item-left"><span>🖼️</span><span>Banque de photos du projet</span></span>
+            <span class="item-hint" id="photoBankCountHint">0</span>
+          </button>
+          <button type="button" class="dropdown-item" onclick="openTableModal(); closeAllDropdowns();">
+            <span class="item-left"><span>📋</span><span>Tableau & Dossiers</span></span>
+            <span class="item-hint">Inventaire</span>
+          </button>
+          <div class="dropdown-divider"></div>
+          <div class="dropdown-section-title">Exporter le relevé</div>
+          <button type="button" class="dropdown-item" onclick="openExportPlanModal(); closeAllDropdowns();">
+            <span class="item-left"><span>📤</span><span>Plan Image / AutoCAD (.DXF)</span></span>
+            <span class="item-hint">DAO</span>
+          </button>
+          <button type="button" class="dropdown-item" onclick="exportToExcel('active'); closeAllDropdowns();">
+            <span class="item-left"><span>📊</span><span>Excel — Dossier actif (.xlsx)</span></span>
+          </button>
+          <button type="button" class="dropdown-item" onclick="exportToExcel('all'); closeAllDropdowns();">
+            <span class="item-left"><span>📚</span><span>Excel — Tous les dossiers</span></span>
+          </button>
+          <button type="button" class="dropdown-item" onclick="exportPhotoBankZip(); closeAllDropdowns();">
+            <span class="item-left"><span>🗜️</span><span>Banque photos — Dossier (.ZIP)</span></span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="nav-group">
+      <button id="photoBtn" type="button" class="btn-photo" onclick="startPhotoAtCurrentLocation('camera')">
+        <span>📷</span><span>Photo</span>
+      </button>
+      <button type="button" class="btn-primary" onclick="enableAddPlantMode()">
+        <span>🌱</span><span>+ Plante</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="drawing-toolbar">
+    <span id="drawing-toolbar-text">✏️ Mode dessin actif</span>
+    <button id="drawUndoPointBtn" type="button" class="btn-undo" style="padding:5px 9px; font-size:12px;" onclick="undoLastDraftPoint()">↩️ Point</button>
+    <button id="drawFinishBtn" type="button" class="btn-primary" style="padding:5px 10px; font-size:12px;" onclick="finishActiveDrawing()">✓ Valider</button>
+    <button type="button" class="btn-danger" style="padding:5px 9px; font-size:12px;" onclick="cancelActiveDrawing()">✕ Annuler</button>
+  </div>
+
+  <div id="parcelle-badge">
+    <span id="parcelle-badge-text">📐 Parcelles enregistrées</span>
+    <button type="button" style="background:#ef4444; color:white; padding:3px 9px; font-size:11px; border-radius:999px; flex-shrink:0;" onclick="clearAllParcellesFromActiveFolder()">✕ Tout retirer</button>
+  </div>
+
+  <div id="banner-mode">👆 Cliquez sur la carte</div>
+  <button id="gps-accuracy-badge" type="button" onclick="locateUser(true)" title="Appuyez pour activer ou centrer le GPS">
+    <span>📍</span><span id="gps-accuracy-text">Activer le GPS</span><span id="stylusIndicator" style="opacity:0.85;"></span>
+  </button>
+  <div id="map"></div>
+
+  <!-- MODALE GESTION DES TRACÉS -->
+  <div id="drawingsModal" class="modal-overlay">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2>✏️ Lignes, Zones & Annotations</h2>
+        <button type="button" class="close-btn" onclick="closeDrawingsModal()">✕</button>
+      </div>
+
+      <div id="editSingleDrawingBox" style="display:none; background:#eff6ff; border:1px solid #93c5fd; border-radius:12px; padding:12px; margin-bottom:14px;">
+        <input type="hidden" id="editDrawingId" />
+        <div style="font-size:13px; font-weight:700; color:#1e3a8a; margin-bottom:8px;">Modifier le tracé sélectionné</div>
+        <div class="form-grid">
+          <div class="form-group full">
+            <label>Nom / Étiquette</label>
+            <input type="text" id="editDrawingLabel" placeholder="Ex: Clôture, Allée, Massif..." />
+          </div>
+          <div class="form-group">
+            <label>Couleur</label>
+            <select id="editDrawingColor">
+              <option value="#2563eb">Bleu</option>
+              <option value="#dc2626">Rouge</option>
+              <option value="#16a34a">Vert</option>
+              <option value="#ea580c">Orange</option>
+              <option value="#7c3aed">Violet</option>
+              <option value="#0f172a">Noir</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Épaisseur & Style</label>
+            <div style="display:flex; gap:6px;">
+              <select id="editDrawingWeight" style="flex:1;">
+                <option value="2">2 px</option>
+                <option value="3">3 px</option>
+                <option value="5">5 px</option>
+                <option value="8">8 px</option>
+              </select>
+              <select id="editDrawingDashed" style="flex:1;">
+                <option value="solid">Plein</option>
+                <option value="dashed">Pointillés</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex; justify-content:space-between; margin-top:10px; gap:8px;">
+          <button type="button" class="btn-danger" onclick="deleteEditingDrawing()">🗑️ Supprimer</button>
+          <button type="button" class="btn-primary" onclick="saveEditedDrawing()">💾 Enregistrer</button>
+        </div>
+      </div>
+
+      <div id="drawingsListContainer"></div>
+    </div>
+  </div>
+
+  <!-- MODALE EXPORT DU PLAN -->
+  <div id="exportPlanModal" class="modal-overlay">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2>📤 Exporter le plan (Image & AutoCAD)</h2>
+        <button type="button" class="close-btn" onclick="closeExportPlanModal()">✕</button>
+      </div>
+
+      <p style="font-size:12.5px; color:#334155; margin-bottom:12px; line-height:1.45;">
+        L'export image génère un plan sur fond blanc propre avec les contours des parcelles enregistrées, le <strong>bâti</strong>, les <strong>cotations (m)</strong>, vos <strong>lignes/zones tracées</strong> et les plantes.
+      </p>
+
+      <div class="export-card">
+        <h3>🖼️ Fichiers Image (PNG ou JPEG)</h3>
+        <p>Génère le plan avec les parcelles, le bâti, les mesures, vos tracés et les plantes sur fond blanc.</p>
+        <div class="export-actions">
+          <button type="button" class="btn-blue" onclick="exportPlanImage('png', 'current')">⬇️ PNG (Parcelles / Vue)</button>
+          <button type="button" class="btn-blue" style="background:#1d4ed8;" onclick="exportPlanImage('png', 'folder')">⬇️ PNG (Tout le dossier)</button>
+          <button type="button" class="btn-purple" onclick="exportPlanImage('jpeg', 'current')">⬇️ JPEG (Parcelles / Vue)</button>
+          <button type="button" class="btn-purple" style="background:#6d28d9;" onclick="exportPlanImage('jpeg', 'folder')">⬇️ JPEG (Tout le dossier)</button>
+        </div>
+      </div>
+
+      <div class="export-card">
+        <h3>📐 Fichier AutoCAD (.DXF)</h3>
+        <p>Génère un fichier vectoriel <strong>.dxf</strong> ouvrable dans AutoCAD (calques <code>PARCELLE</code>, <code>BATIMENTS</code>, <code>LIGNES_DESSIN</code>, <code>ZONES_DESSIN</code>, <code>COTATIONS</code>, <code>ARBRES</code>, <code>ARBUSTES</code>, <code>VIVACES</code>, <code>LABELS</code>).</p>
+        <div class="export-actions">
+          <button type="button" class="btn-export" onclick="exportPlanDXF('current')">⬇️ AutoCAD .DXF (Parcelles / Vue)</button>
+          <button type="button" class="btn-export" style="background:#134e4a;" onclick="exportPlanDXF('folder')">⬇️ AutoCAD .DXF (Tout le dossier)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALE SÉLECTION MULTIPLE & ENREGISTREMENT DE PARCELLES IGN + BÂTI -->
+  <div id="parcelleModal" class="modal-overlay">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2>📐 Parcelles cadastrales IGN & Bâti</h2>
+        <button type="button" class="close-btn" onclick="closeParcelleModal()">✕</button>
+      </div>
+
+      <p style="font-size:13px; color:#334155; margin-bottom:12px; line-height:1.45;">
+        La couche <strong>Cadastre IGN</strong> est activée automatiquement. Sélectionnez une ou plusieurs parcelles (GPS ou clic carte), puis cliquez sur <strong>Enregistrer</strong> en bas de la fenêtre pour les sauvegarder dans <strong id="parcelleTargetFolderName"></strong>.
+      </p>
+
+      <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:10px;">
+        <button type="button" class="btn-parcelle" style="justify-content:center; padding:11px; font-size:13.5px;" onclick="pickParcelleAtMyGPS()">
+          📍 Sélectionner la parcelle à ma position GPS + Bâti
+        </button>
+
+        <button type="button" class="btn-blue" style="justify-content:center; padding:11px; font-size:13.5px;" onclick="enablePickParcelleMode()">
+          👆 Cliquer sur la carte pour sélectionner une parcelle + Bâti
+        </button>
+
+        <button type="button" id="clearParcelleModalBtn" class="btn-dark" style="justify-content:center; padding:10px; display:none;" onclick="clearAllParcellesFromActiveFolder(); closeParcelleModal();">
+          🗑️ Retirer toutes les parcelles de ce dossier
+        </button>
+      </div>
+
+      <div id="parcelleStatusMsg" style="font-size:12.5px; font-weight:600; color:#0f172a; background:#f8fafc; border:1px solid #cbd5e1; padding:10px; border-radius:8px; display:none; margin-bottom:10px;"></div>
+
+      <div class="parcelle-bottom-stack">
+        <div id="parcelleDraftBox" class="parcelle-draft-box">
+          <div id="parcelleDraftSummary" style="font-size:13px; font-weight:700; color:#1e3a8a; margin-bottom:10px;"></div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn-primary" onclick="saveSelectedDraftParcelle()">
+              💾 Enregistrer la parcelle
+            </button>
+            <button type="button" class="btn-dark" onclick="cancelDraftParcelle()">
+              Annuler la sélection
+            </button>
+          </div>
+        </div>
+
+        <div id="parcelleListBox" class="parcelle-list-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALE IDENTIFICATION PHOTO -->
+  <div id="identifyModal" class="modal-overlay">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2>📷 Identification Pl@ntNet</h2>
+        <button type="button" class="close-btn" onclick="closeIdentifyModal()">✕</button>
+      </div>
+
+      <img id="photoPreview" class="photo-preview" src="" alt="Aperçu plante" />
+      <div id="photoGpsInfo" class="photo-gps-info">📍 Position enregistrée : --</div>
+
+      <div class="photo-source-actions">
+        <button type="button" class="btn-photo" onclick="document.getElementById('cameraInput').click()">📷 Reprendre photo</button>
+        <button type="button" class="btn-blue" onclick="document.getElementById('galleryInput').click()">🖼️ Choisir depuis la galerie</button>
+      </div>
+
+      <div class="form-group organ-select">
+        <label>Partie photographiée</label>
+        <select id="organSelect" onchange="runPlantNetIdentification()">
+          <option value="leaf">Feuille</option>
+          <option value="flower">Fleur</option>
+          <option value="fruit">Fruit</option>
+          <option value="bark">Écorce</option>
+        </select>
+      </div>
+
+      <div id="identifyStatus" style="font-size:13px; color:#334155; font-weight:600; word-break:break-word;"></div>
+      <div id="corsHelpBox" class="cors-help-box">
+        <strong>Diagnostic mobile :</strong><br />
+        • Adresse actuelle : <code id="currentOriginText"></code><br />
+        • Si vous êtes sur un lien d'aperçu Netlify (<code>deploy-preview--...</code>), ouvrez plutôt l'URL principale <code>https://votre-site.netlify.app</code> autorisée sur <strong>my.plantnet.org</strong>.<br />
+        • Si votre téléphone prend des photos au format <strong>HEIC</strong>, utilisez <strong>« Choisir depuis la galerie »</strong> ou passez l'appareil photo en format JPEG/Compatible.
+      </div>
+      <div id="suggestionsList" class="suggestions-list"></div>
+
+      <div style="border-top:1px solid #e2e8f0; padding-top:12px; margin-top:10px;">
+        <label>Ou saisir / ajuster le nom à valider :</label>
+        <div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap;">
+          <input type="text" id="customIdentifiedName" placeholder="Nom commun ou scientifique" style="flex:1; min-width:180px;" />
+          <button type="button" class="btn-primary" onclick="validateIdentifiedPlant()">✅ Valider & Placer</button>
+        </div>
+        <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; background:#f0fdf4; border:1px solid #bbf7d0; padding:8px 10px; border-radius:10px;">
+          <span style="font-size:12px; color:#166534; font-weight:600;">Archiver cette photo dans le dossier actif :</span>
+          <button type="button" class="btn-photo" style="padding:6px 10px; font-size:12px;" onclick="saveCurrentIdentifyPhotoToBank()">🖼️ Ajouter à la banque photo</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALE FICHE PLANTE -->
+  <div id="plantModal" class="modal-overlay">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2 id="modalTitle">Fiche de la plante</h2>
+        <button type="button" class="close-btn" onclick="closePlantModal()">✕</button>
+      </div>
+
+      <div class="tabs">
+        <div class="tab active" onclick="switchTab('specs')">🌿 Caractéristiques</div>
+        <div class="tab" onclick="switchTab('notes')">📝 Notes personnelles</div>
+      </div>
+
+      <form id="plantForm" onsubmit="savePlant(event)">
+        <input type="hidden" id="plantId" />
+        <input type="hidden" id="plantLat" />
+        <input type="hidden" id="plantLng" />
+
+        <div id="tab-specs" class="tab-content active">
+          <div id="autoFillStatus" class="auto-status"></div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Nom commun (Français) *</label>
+              <input type="text" id="plantCommonName" required oninput="onCommonNameInput()" placeholder="Ex: Chêne pédonculé, Lavande..." />
+            </div>
+            <div class="form-group">
+              <label>Nom latin (Scientifique)</label>
+              <input type="text" id="plantLatinName" oninput="onLatinNameInput()" placeholder="Ex: Quercus robur, Lavandula..." />
+            </div>
+
+            <div id="localSpeciesBox" class="local-species-box">
+              <div id="localSpeciesTitle" class="local-species-title">🌿 Espèces possibles dans votre secteur :</div>
+              <div id="localSpeciesList" class="local-species-list"></div>
+            </div>
+
+            <div id="webPhotoBox" class="web-photo-box">
+              <div class="web-photo-header">
+                <span id="webPhotoCaption">🖼️ Photo de référence (Internet)</span>
+                <button type="button" style="background:#e2e8f0; color:#0f172a; padding:4px 8px; font-size:11px; border-radius:6px; flex-shrink:0;" onclick="searchWebPlantPhoto(true)">↻ Autre photo</button>
+              </div>
+              <img id="webPhotoImg" class="web-photo-img" src="" alt="Photo de vérification de la plante" />
+            </div>
+
+            <div class="form-group">
+              <label>Catégorie (Strate) *</label>
+              <select id="plantCategory" required onchange="onCircumferenceOrCategoryLiveChange()">
+                <option value="Arbre">Arbre</option>
+                <option value="Arbuste">Arbuste</option>
+                <option value="Vivace">Vivace</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Circonférence (en cm — Arbre / Arbuste)</label>
+              <input type="number" id="plantCircumferenceCm" min="1" max="5000" step="1" placeholder="Ex: 150" oninput="onCircumferenceOrCategoryLiveChange()" />
+              <div id="circRadiusPreview" class="circ-preview-note"></div>
+            </div>
+
+            <div class="form-group">
+              <label>Dossier *</label>
+              <select id="plantFolder" required></select>
+            </div>
+            <div class="form-group">
+              <label>Couleur de floraison</label>
+              <input type="text" id="flowerColor" placeholder="Ex: Violet, Blanc, Jaune..." />
+            </div>
+            <div class="form-group">
+              <label>Période de floraison</label>
+              <input type="text" id="flowerPeriod" />
+            </div>
+            <div class="form-group">
+              <label>Couleur du feuillage</label>
+              <input type="text" id="foliageColor" placeholder="Ex: Vert, Gris-vert..." />
+            </div>
+            <div class="form-group full">
+              <label>Type de sol</label>
+              <input type="text" id="soilType" placeholder="Ex: Calcaire, Frais, Drainant..." />
+            </div>
+          </div>
+            <div id="plantAttachedPhotosBox" class="plant-attached-photos">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <span style="font-size:12px; font-weight:700; color:#166534;">📸 Photos terrain dans le dossier :</span>
+                <button type="button" class="btn-photo" style="padding:4px 9px; font-size:11.5px;" onclick="addPhotoForCurrentPlant()">+ Photo</button>
+              </div>
+              <div id="plantAttachedThumbs" class="plant-attached-thumbs"></div>
+            </div>
+          <p id="coordsDisplay" style="margin-top:12px; font-size:11px; color:#64748b;"></p>
+        </div>
+
+        <div id="tab-notes" class="tab-content">
+          <div class="form-group full">
+            <label>Observations terrain & Notes personnelles</label>
+            <textarea id="personalNotes"></textarea>
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; margin-top:20px; gap:8px;">
+          <button type="button" id="deleteBtn" class="btn-danger" style="display:none;" onclick="deleteCurrentPlant()">🗑️ Supprimer</button>
+          <button type="submit" class="btn-primary" style="margin-left:auto;">💾 Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODALE TABLEAU -->
+  <div id="tableModal" class="modal-overlay">
+    <div class="modal-box" style="max-width: 1020px;">
+      <div class="modal-header">
+        <h2 id="tableModalTitle">📋 Inventaire & Dossiers</h2>
+        <button type="button" class="close-btn" onclick="closeTableModal()">✕</button>
+      </div>
+
+      <div class="folder-manager-panel">
+        <div class="folder-manager-row">
+          <strong style="font-size:13px; color:#4c1d95;">📁 Gestion des dossiers :</strong>
+          <input type="text" id="newFolderName" placeholder="Nouveau dossier (ex: Parc Sud)..." style="flex:1; min-width:180px; padding:8px 10px; font-size:14px;" />
+          <button type="button" class="btn-purple" onclick="createFolder()">+ Créer dossier</button>
+        </div>
+        <div id="tableFolderChips" class="folder-chips"></div>
+      </div>
+
+      <div class="filter-bar">
+        <button type="button" class="btn-dark" onclick="setCategoryFilter('TOUS')">Toutes strates</button>
+        <button type="button" class="btn-primary" onclick="setCategoryFilter('Arbre')">🌳 Arbres</button>
+        <button type="button" class="btn-blue" onclick="setCategoryFilter('Arbuste')">🌿 Arbustes</button>
+        <button type="button" style="background:#d97706; color:white;" onclick="setCategoryFilter('Vivace')">🌸 Vivaces</button>
+        <button type="button" class="btn-excel" onclick="exportToExcel('active')">📊 Exporter ce dossier (.xlsx)</button>
+        <button type="button" class="btn-excel" style="background:#065f46;" onclick="exportToExcel('all')">📚 Exporter tout (.xlsx)</button>
+        <button type="button" class="btn-photo" onclick="closeTableModal(); openPhotoBankModal();">🖼️ Banque photos du dossier</button>
+      </div>
+
+      <div class="extra-filters-grid">
+        <div>
+          <label style="font-size:10.5px;">Couleur de floraison</label>
+          <select id="filterFlowerColor" onchange="applyTableFilters()">
+            <option value="">Toutes couleurs</option>
+          </select>
+        </div>
+        <div>
+          <label style="font-size:10.5px;">Feuillage</label>
+          <input type="text" id="filterFoliage" oninput="applyTableFilters()" placeholder="Ex: Vert, Gris-vert..." />
+        </div>
+        <div>
+          <label style="font-size:10.5px;">Type de sol</label>
+          <input type="text" id="filterSoil" oninput="applyTableFilters()" placeholder="Ex: Calcaire, Frais..." />
+        </div>
+        <div>
+          <label style="font-size:10.5px;">Recherche (Nom / Latin / Note)</label>
+          <input type="text" id="filterSearch" oninput="applyTableFilters()" placeholder="Rechercher..." />
+        </div>
+      </div>
+
+      <p style="font-size:12px; color:#2563eb; font-weight:600; margin-bottom:8px;">💡 Cliquez sur une ligne pour la localiser sur la carte, ou sur 🗑️ pour supprimer la plante</p>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Nom commun</th>
+              <th>Nom latin</th>
+              <th>Strate</th>
+              <th>Circonférence</th>
+              <th>Floraison</th>
+              <th>Feuillage</th>
+              <th>Sol</th>
+              <th>Notes</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="plantsTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- MODALE BANQUE DE PHOTOS DU PROJET -->
+  <div id="photoBankModal" class="modal-overlay">
+    <div class="modal-box" style="max-width: 960px;">
+      <div class="modal-header">
+        <h2 id="photoBankModalTitle">🖼️ Banque de photos du projet</h2>
+        <button type="button" class="close-btn" onclick="closePhotoBankModal()">✕</button>
+      </div>
+
+      <div class="photobank-toolbar">
+        <button type="button" class="btn-photo" onclick="triggerAddPhotosToBank('camera')">
+          <span>📷</span><span>Prendre une photo</span>
+        </button>
+        <button type="button" class="btn-blue" onclick="triggerAddPhotosToBank('gallery')">
+          <span>🖼️</span><span>Importer des photos (Galerie / Fichiers)</span>
+        </button>
+        <button type="button" class="btn-export" onclick="exportPhotoBankZip()">
+          <span>🗜️</span><span>Télécharger le dossier (.ZIP)</span>
+        </button>
+        <span id="photoBankStats" class="photobank-stats">0 photo</span>
+      </div>
+
+      <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; align-items:center;">
+        <input type="text" id="photoBankSearchInput" oninput="renderPhotoBankGrid()" placeholder="🔍 Filtrer par légende, plante associée ou date..." style="flex:1; min-width:200px; padding:8px 11px; font-size:14px;" />
+        <select id="photoBankFilterSelect" onchange="renderPhotoBankGrid()" style="padding:8px 10px; font-size:14px;">
+          <option value="ALL">Toutes les photos</option>
+          <option value="GPS">Avec position GPS</option>
+          <option value="PLANT">Liées à une plante</option>
+        </select>
+      </div>
+
+      <div id="photoBankGrid" class="photobank-grid"></div>
+    </div>
+  </div>
+
+  <!-- LIGHTBOX APERÇU PHOTO PLEIN ÉCRAN -->
+  <div id="photoLightbox" class="lightbox-overlay" onclick="if(event.target===this) closePhotoLightbox()">
+    <button type="button" class="close-btn" style="position:fixed; top:16px; right:16px; z-index:3010;" onclick="closePhotoLightbox()">✕ Fermer</button>
+    <img id="lightboxImg" src="" alt="Aperçu grand format" />
+    <div id="lightboxInfo" class="lightbox-info"></div>
+  </div>
+
+  <script>
+    const PLANTNET_API_KEY = '2b10j1CQwrxm5gVezICKPRLSe';
+    const PLANTNET_PROXY_URL = '';
+
+    function toggleDropdown(id, event) {
+      if (event) event.stopPropagation();
+      const target = document.getElementById(id);
+      const isAlreadyOpen = target.classList.contains('open');
+      closeAllDropdowns();
+      if (!isAlreadyOpen) {
+        target.classList.add('open');
+        const input = target.querySelector('input[type="text"]');
+        if (input) setTimeout(() => input.focus(), 50);
+      }
+    }
+
+    function closeAllDropdowns() {
+      document.querySelectorAll('.dropdown.open').forEach(d => d.classList.remove('open'));
+    }
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.dropdown')) {
+        closeAllDropdowns();
+      }
+    });
+
+    const BOTANICAL_ENTRIES = [
+      { common: 'Chêne pédonculé', latin: 'Quercus robur', aliases: ['chene', 'chene pedoncule', 'quercus'], category: 'Arbre', defaultCircCm: 160, flowerColor: 'Vert-jaune', flowerPeriod: 'Avril - Mai', foliageColor: 'Vert', soilType: 'Frais, profond, argilo-limoneux' },
+      { common: 'Chêne sessile', latin: 'Quercus petraea', aliases: ['chene rouvre', 'chene sessile'], category: 'Arbre', defaultCircCm: 150, flowerColor: 'Vert-jaune', flowerPeriod: 'Avril - Mai', foliageColor: 'Vert', soilType: 'Acide à neutre, bien drainé' },
+      { common: 'Chêne vert', latin: 'Quercus ilex', aliases: ['yeuse', 'chene vert'], category: 'Arbre', defaultCircCm: 120, flowerColor: 'Jaune-vert', flowerPeriod: 'Mai - Juin', foliageColor: 'Vert foncé persistant', soilType: 'Calcaire ou siliceux, sec à frais' },
+      { common: 'Chêne pubescent', latin: 'Quercus pubescens', aliases: ['chene blanc', 'chene pubescent'], category: 'Arbre', defaultCircCm: 130, flowerColor: 'Jaune-vert', flowerPeriod: 'Avril - Mai', foliageColor: 'Vert grisâtre', soilType: 'Calcaire, sec, caillouteux' },
+      { common: 'Chêne chevelu', latin: 'Quercus cerris', aliases: ['chene chevelu'], category: 'Arbre', defaultCircCm: 140, flowerColor: 'Vert-jaune', flowerPeriod: 'Avril - Mai', foliageColor: 'Vert lustré', soilType: 'Profond, frais, neutre à acide' },
+      { common: 'Chêne rouge d’Amérique', latin: 'Quercus rubra', aliases: ['chene rouge', 'quercus rubra'], category: 'Arbre', defaultCircCm: 170, flowerColor: 'Vert-jaune', flowerPeriod: 'Avril - Mai', foliageColor: 'Vert (rouge en automne)', soilType: 'Acide à neutre, drainé' },
+      { common: 'Érable champêtre', latin: 'Acer campestre', aliases: ['erable', 'erable champetre', 'acer'], category: 'Arbre', defaultCircCm: 110, flowerColor: 'Vert-jaune', flowerPeriod: 'Avril - Mai', foliageColor: 'Vert', soilType: 'Calcaire à neutre, frais' },
+      { common: 'Érable sycomore', latin: 'Acer pseudoplatanus', aliases: ['erable sycomore', 'sycomore'], category: 'Arbre', defaultCircCm: 150, flowerColor: 'Vert-jaune', flowerPeriod: 'Avril - Mai', foliageColor: 'Vert foncé', soilType: 'Frais, fertile, bien drainé' },
+      { common: 'Hêtre commun', latin: 'Fagus sylvatica', aliases: ['hetre', 'fayard', 'fagus'], category: 'Arbre', defaultCircCm: 165, flowerColor: 'Vert', flowerPeriod: 'Avril - Mai', foliageColor: 'Vert lustré', soilType: 'Calcaire à légèrement acide' },
+      { common: 'Bouleau verruqueux', latin: 'Betula pendula', aliases: ['bouleau', 'betula'], category: 'Arbre', defaultCircCm: 95, flowerColor: 'Brun-jaune', flowerPeriod: 'Avril - Mai', foliageColor: 'Vert clair', soilType: 'Léger, sablonneux ou acide' },
+      { common: 'Pin sylvestre', latin: 'Pinus sylvestris', aliases: ['pin', 'pin sylvestre', 'pinus'], category: 'Arbre', defaultCircCm: 140, flowerColor: 'Jaune', flowerPeriod: 'Mai - Juin', foliageColor: 'Vert bleuâtre persistant', soilType: 'Sec, sablonneux, drainant' },
+      { common: 'Charme commun', latin: 'Carpinus betulus', aliases: ['charme', 'carpinus'], category: 'Arbre', defaultCircCm: 115, flowerColor: 'Vert-jaune', flowerPeriod: 'Avril - Mai', foliageColor: 'Vert nervuré', soilType: 'Frais, argilo-limoneux' },
+      { common: 'Tilleul à grandes feuilles', latin: 'Tilia platyphyllos', aliases: ['tilleul', 'tilia'], category: 'Arbre', defaultCircCm: 160, flowerColor: 'Jaune pâle', flowerPeriod: 'Juin - Juillet', foliageColor: 'Vert', soilType: 'Frais, fertile' },
+      { common: 'Buis commun', latin: 'Buxus sempervirens', aliases: ['buis', 'buxus'], category: 'Arbuste', defaultCircCm: 45, flowerColor: 'Jaune pâle', flowerPeriod: 'Mars - Avril', foliageColor: 'Vert foncé persistant', soilType: 'Calcaire ou neutre, drainé' },
+      { common: 'Hortensia', latin: 'Hydrangea macrophylla', aliases: ['hortensia', 'hydrangea'], category: 'Arbuste', defaultCircCm: 55, flowerColor: 'Bleu, Rose, Blanc', flowerPeriod: 'Juin - Septembre', foliageColor: 'Vert vif', soilType: 'Humifère, frais' },
+      { common: 'Troène commun', latin: 'Ligustrum vulgare', aliases: ['troene', 'ligustrum'], category: 'Arbuste', defaultCircCm: 40, flowerColor: 'Blanc', flowerPeriod: 'Juin - Juillet', foliageColor: 'Vert semi-persistant', soilType: 'Tous sols' },
+      { common: 'Noisetier', latin: 'Corylus avellana', aliases: ['noisetier', 'corylus'], category: 'Arbuste', defaultCircCm: 50, flowerColor: 'Jaune', flowerPeriod: 'Février - Mars', foliageColor: 'Vert moyen', soilType: 'Frais, calcaire à neutre' },
+      { common: 'Lavande vraie', latin: 'Lavandula angustifolia', aliases: ['lavande', 'lavandula'], category: 'Vivace', defaultCircCm: 35, flowerColor: 'Violet', flowerPeriod: 'Juin - Août', foliageColor: 'Gris-vert persistant', soilType: 'Sec, caillouteux, calcaire' },
+      { common: 'Sauge officinale', latin: 'Salvia officinalis', aliases: ['sauge', 'salvia'], category: 'Vivace', defaultCircCm: 30, flowerColor: 'Violet', flowerPeriod: 'Mai - Juillet', foliageColor: 'Gris-vert', soilType: 'Sec à frais, drainé' },
+      { common: 'Lierre grimpant', latin: 'Hedera helix', aliases: ['lierre', 'hedera'], category: 'Vivace', defaultCircCm: 25, flowerColor: 'Vert-jaune', flowerPeriod: 'Septembre - Octobre', foliageColor: 'Vert persistant', soilType: 'Tous sols' }
+    ];
+
+    function normalizeName(str) {
+      return (str || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .trim();
+    }
+
+    function findLocalEntry(query) {
+      const norm = normalizeName(query);
+      if (!norm) return null;
+      return BOTANICAL_ENTRIES.find(entry => {
+        if (normalizeName(entry.common) === norm || normalizeName(entry.latin) === norm) return true;
+        if (normalizeName(entry.common).includes(norm) || normalizeName(entry.latin).includes(norm)) return true;
+        return entry.aliases.some(a => normalizeName(a) === norm || norm.includes(normalizeName(a)));
+      }) || null;
+    }
+
+    function applyBotanicalEntryToForm(entry, sourceMode) {
+      if (!entry) return;
+      if (sourceMode === 'from_common') {
+        document.getElementById('plantLatinName').value = entry.latin;
+      } else if (sourceMode === 'from_latin') {
+        document.getElementById('plantCommonName').value = entry.common;
+      }
+
+      document.getElementById('plantCategory').value = entry.category;
+      const circInput = document.getElementById('plantCircumferenceCm');
+      if (!circInput.value && entry.defaultCircCm) {
+        circInput.value = entry.defaultCircCm;
+      }
+      if (!document.getElementById('flowerColor').value) document.getElementById('flowerColor').value = entry.flowerColor;
+      if (!document.getElementById('flowerPeriod').value) document.getElementById('flowerPeriod').value = entry.flowerPeriod;
+      if (!document.getElementById('foliageColor').value) document.getElementById('foliageColor').value = entry.foliageColor;
+      if (!document.getElementById('soilType').value) document.getElementById('soilType').value = entry.soilType;
+
+      updateCircRadiusPreview();
+      showAutoFillStatus(`✨ Correspondance : ${entry.common} (${entry.latin})`);
+      searchWebPlantPhoto(false, entry.latin, entry.common);
+    }
+
+    let lookupTimer = null;
+    let webPhotoCandidates = [];
+    let webPhotoIndex = 0;
+
+    function onCommonNameInput() {
+      const val = document.getElementById('plantCommonName').value.trim();
+      clearTimeout(lookupTimer);
+      if (!val) {
+        hideLocalSpeciesBox();
+        return;
+      }
+      lookupTimer = setTimeout(() => {
+        const entry = findLocalEntry(val);
+        if (entry) {
+          applyBotanicalEntryToForm(entry, 'from_common');
+        }
+        fetchLocalSpeciesList(val);
+        if (entry) {
+          searchWebPlantPhoto(false, entry.latin, entry.common);
+        } else {
+          searchWebPlantPhoto(false, '', val);
+        }
+      }, 300);
+    }
+
+    function onLatinNameInput() {
+      const val = document.getElementById('plantLatinName').value.trim();
+      clearTimeout(lookupTimer);
+      if (!val) return;
+      lookupTimer = setTimeout(() => {
+        const entry = findLocalEntry(val);
+        if (entry) {
+          applyBotanicalEntryToForm(entry, 'from_latin');
+        }
+        fetchLocalSpeciesList(val);
+        searchWebPlantPhoto(false, val, document.getElementById('plantCommonName').value.trim());
+      }, 300);
+    }
+
+    function getRadiusFromValues(category, circCm) {
+      const c = parseFloat(circCm);
+      if (!isNaN(c) && c > 0) {
+        return Math.max((c / 100) / (2 * Math.PI), 0.25);
+      }
+      return category === 'Arbre' ? 3.5 : (category === 'Arbuste' ? 1.5 : 0.8);
+    }
+
+    function updateCircRadiusPreview() {
+      const cat = document.getElementById('plantCategory').value;
+      const circInput = document.getElementById('plantCircumferenceCm');
+      if (!circInput.value) {
+        if (cat === 'Arbre') circInput.value = 150;
+        else if (cat === 'Arbuste') circInput.value = 45;
+      }
+      const r = getRadiusFromValues(cat, circInput.value);
+      const diamCm = circInput.value ? (parseFloat(circInput.value) / Math.PI).toFixed(0) : '-';
+      document.getElementById('circRadiusPreview').innerText =
+        circInput.value ? `Rayon à l'échelle : ${r.toFixed(2)} m (Ø ≈ ${diamCm} cm)` : '';
+    }
+
+    function onCircumferenceOrCategoryLiveChange() {
+      updateCircRadiusPreview();
+      const id = document.getElementById('plantId').value;
+      if (id) {
+        const p = plants.find(item => item.id === id);
+        if (p) {
+          p.category = document.getElementById('plantCategory').value;
+          const circVal = parseFloat(document.getElementById('plantCircumferenceCm').value);
+          p.circumferenceCm = !isNaN(circVal) && circVal > 0 ? circVal : '';
+          saveAllData();
+          renderMarkers();
+        }
+      }
+    }
+
+    function showAutoFillStatus(msg) {
+      const el = document.getElementById('autoFillStatus');
+      el.innerText = msg;
+      el.style.display = 'block';
+    }
+
+    function hideAutoFillStatus() {
+      document.getElementById('autoFillStatus').style.display = 'none';
+    }
+
+    function hideLocalSpeciesBox() {
+      document.getElementById('localSpeciesBox').style.display = 'none';
+      document.getElementById('localSpeciesList').innerHTML = '';
+    }
+
+    async function fetchLocalSpeciesList(rawQuery) {
+      const norm = normalizeName(rawQuery);
+      if (norm.length < 2) {
+        hideLocalSpeciesBox();
+        return;
+      }
+
+      const box = document.getElementById('localSpeciesBox');
+      const titleEl = document.getElementById('localSpeciesTitle');
+      const listEl = document.getElementById('localSpeciesList');
+
+      const localMatches = BOTANICAL_ENTRIES.filter(e =>
+        normalizeName(e.common).includes(norm) ||
+        normalizeName(e.latin).includes(norm) ||
+        e.aliases.some(a => normalizeName(a).includes(norm))
+      );
+
+      const latinSeed = localMatches[0]
+        ? localMatches[0].latin.split(/\s+/)[0]
+        : rawQuery.trim().split(/\s+/)[0];
+
+      const lat = parseFloat(document.getElementById('plantLat').value) || map.getCenter().lat;
+      const lng = parseFloat(document.getElementById('plantLng').value) || map.getCenter().lng;
+
+      titleEl.innerText = `🌿 Espèces observées dans votre secteur (${lat.toFixed(2)}, ${lng.toFixed(2)}) :`;
+      listEl.innerHTML = '';
+      box.style.display = 'block';
+
+      const speciesMap = new Map();
+      localMatches.forEach(m => {
+        speciesMap.set(m.latin.toLowerCase(), { common: m.common, latin: m.latin, entry: m });
+      });
+
+      try {
+        const delta = 0.25;
+        const url = `https://api.gbif.org/v1/occurrence/search?kingdomKey=6&scientificName=${encodeURIComponent(latinSeed)}&decimalLatitude=${(lat - delta).toFixed(2)},${(lat + delta).toFixed(2)}&decimalLongitude=${(lng - delta).toFixed(2)},${(lng + delta).toFixed(2)}&hasCoordinate=true&limit=60`;
+        const res = await fetch(url);
+        const data = await res.json();
+
+        (data.results || []).forEach(occ => {
+          const sci = occ.species || occ.scientificName;
+          if (!sci) return;
+          const cleanSci = sci.split(' ').slice(0, 2).join(' ');
+          const key = cleanSci.toLowerCase();
+          if (!speciesMap.has(key)) {
+            const matchedLocal = findLocalEntry(cleanSci);
+            speciesMap.set(key, {
+              common: matchedLocal ? matchedLocal.common : (occ.vernacularName || cleanSci),
+              latin: cleanSci,
+              entry: matchedLocal || null
+            });
+          }
+        });
+      } catch (e) {}
+
+      if (speciesMap.size < 4) {
+        try {
+          const sugRes = await fetch(`https://api.gbif.org/v1/species/suggest?q=${encodeURIComponent(latinSeed)}&kingdom=Plantae&rank=SPECIES&limit=8`);
+          const sugData = await sugRes.json();
+          (sugData || []).forEach(sp => {
+            const cleanSci = (sp.canonicalName || sp.scientificName || '').split(' ').slice(0, 2).join(' ');
+            if (!cleanSci) return;
+            const key = cleanSci.toLowerCase();
+            if (!speciesMap.has(key)) {
+              const matchedLocal = findLocalEntry(cleanSci);
+              speciesMap.set(key, {
+                common: matchedLocal ? matchedLocal.common : cleanSci,
+                latin: cleanSci,
+                entry: matchedLocal || null
+              });
+            }
+          });
+        } catch (e) {}
+      }
+
+      const finalList = Array.from(speciesMap.values()).slice(0, 12);
+      if (finalList.length === 0) {
+        listEl.innerHTML = `<span style="font-size:12px; color:#475569;">Aucune espèce trouvée pour "${rawQuery}".</span>`;
+        return;
+      }
+
+      finalList.forEach(item => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'species-chip';
+        btn.textContent = `${item.common} — ${item.latin}`;
+        btn.onclick = () => {
+          document.getElementById('plantCommonName').value = item.common;
+          document.getElementById('plantLatinName').value = item.latin;
+          if (item.entry) {
+            applyBotanicalEntryToForm(item.entry, 'none');
+          } else {
+            searchWebPlantPhoto(false, item.latin, item.common);
+          }
+        };
+        listEl.appendChild(btn);
+      });
+    }
+
+    async function searchWebPlantPhoto(cycleNext = false, explicitLatin = '', explicitCommon = '') {
+      const latin = (explicitLatin || document.getElementById('plantLatinName').value || '').trim();
+      const common = (explicitCommon || document.getElementById('plantCommonName').value || '').trim();
+      const query = latin || common;
+
+      const box = document.getElementById('webPhotoBox');
+      const img = document.getElementById('webPhotoImg');
+      const caption = document.getElementById('webPhotoCaption');
+
+      if (!query || normalizeName(query).length < 2) {
+        box.style.display = 'none';
+        return;
+      }
+
+      if (cycleNext && webPhotoCandidates.length > 0) {
+        webPhotoIndex = (webPhotoIndex + 1) % webPhotoCandidates.length;
+        const chosen = webPhotoCandidates[webPhotoIndex];
+        img.src = chosen.url;
+        caption.innerText = `🖼️ Photo de référence : ${common || latin} (${chosen.title})`;
+        box.style.display = 'block';
+        return;
+      }
+
+      box.style.display = 'block';
+      caption.innerText = `🔍 Recherche photo de ${common || latin}...`;
+
+      try {
+        const searchTerm = encodeURIComponent(query);
+        const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${searchTerm}&gsrlimit=6&prop=imageinfo&iiprop=url&iiurlwidth=600&format=json&origin=*`;
+        const res = await fetch(url);
+        const data = await res.json();
+        const pages = data?.query?.pages ? Object.values(data.query.pages) : [];
+
+        const validPhotos = pages
+          .map(p => ({
+            title: (p.title || '').replace(/^File:/i, ''),
+            url: p.imageinfo?.[0]?.thumburl || p.imageinfo?.[0]?.url || ''
+          }))
+          .filter(item => /\.(jpe?g|png|webp)$/i.test(item.url));
+
+        webPhotoCandidates = validPhotos;
+        webPhotoIndex = 0;
+
+        if (validPhotos.length > 0) {
+          img.src = validPhotos[0].url;
+          caption.innerText = `🖼️ Vérification photo : ${common || latin} (${validPhotos[0].title})`;
+        } else {
+          box.style.display = 'none';
+        }
+      } catch (e) {
+        box.style.display = 'none';
+      }
+    }
+
+    function getPlantRadiusMeters(plant) {
+      return getRadiusFromValues(plant.category, plant.circumferenceCm);
+    }
+
+    let bgOpacityRatio = 1.0;
+
+    const ignPlan = L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', {
+      maxNativeZoom: 19, maxZoom: 22, attribution: '&copy; IGN France'
+    });
+    const ignOrtho = L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', {
+      maxNativeZoom: 19, maxZoom: 22, attribution: '&copy; IGN France'
+    });
+    const ignCadastre = L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=CADASTRALPARCELS.PARCELLAIRE_EXPRESS&STYLE=PCI%20vecteur&FORMAT=image/png&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', {
+      maxNativeZoom: 19, maxZoom: 22, opacity: 0.85, attribution: '&copy; IGN Cadastre'
+    });
+
+    const map = L.map('map', {
+      center: [48.7124, 2.2076],
+      zoom: 19,
+      maxZoom: 22,
+      doubleClickZoom: false,
+      layers: [ignPlan]
+    });
+
+    L.control.layers(
+      { "🗺️ Plan IGN": ignPlan, "🛰️ Photo Aérienne IGN": ignOrtho },
+      { "📐 Cadastre IGN": ignCadastre },
+      { position: 'topright' }
+    ).addTo(map);
+
+    L.control.scale({ imperial: false, metric: true, position: 'bottomright' }).addTo(map);
+
+    async function searchPlace() {
+      const input = document.getElementById('placeSearchInput');
+      const query = (input.value || '').trim();
+      if (!query) return;
+
+      try {
+        const res = await fetch(`https://data.geopf.fr/geocodage/search?q=${encodeURIComponent(query)}&limit=1`);
+        if (res.ok) {
+          const data = await res.json();
+          const feat = data.features?.[0];
+          if (feat && feat.geometry?.coordinates) {
+            const [lng, lat] = feat.geometry.coordinates;
+            map.setView([lat, lng], 19);
+            return;
+          }
+        }
+      } catch (e) {}
+
+      try {
+        const nomRes = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=1`);
+        if (nomRes.ok) {
+          const nomData = await nomRes.json();
+          if (nomData && nomData[0]) {
+            map.setView([parseFloat(nomData[0].lat), parseFloat(nomData[0].lon)], 19);
+            return;
+          }
+        }
+      } catch (e) {}
+
+      alert('Lieu introuvable. Essayez une autre adresse ou commune.');
+    }
+
+    function activateIgnCadastreLayer() {
+      if (!map.hasLayer(ignCadastre)) {
+        map.addLayer(ignCadastre);
+      }
+    }
+
+    function setBackgroundOpacity(pctValue) {
+      const clamped = Math.max(0, Math.min(100, parseInt(pctValue, 10) || 0));
+      bgOpacityRatio = clamped / 100;
+      document.getElementById('bgOpacityValue').innerText = `${clamped}%`;
+      const tilePane = map.getPane('tilePane');
+      if (tilePane) {
+        tilePane.style.opacity = String(bgOpacityRatio);
+      }
+    }
+
+    let folders = JSON.parse(localStorage.getItem('botanique_folders') || 'null');
+    if (!folders || folders.length === 0) {
+      folders = [{ id: 'dossier_default', name: 'Dossier Principal', parcelles: [], drawings: [] }];
+      localStorage.setItem('botanique_folders', JSON.stringify(folders));
+    }
+
+    let folderMigrated = false;
+    folders.forEach(f => {
+      if (!Array.isArray(f.parcelles)) {
+        f.parcelles = f.parcelle ? [f.parcelle] : [];
+        delete f.parcelle;
+        folderMigrated = true;
+      }
+      if (!Array.isArray(f.drawings)) {
+        f.drawings = [];
+        folderMigrated = true;
+      }
+    });
+    if (folderMigrated) localStorage.setItem('botanique_folders', JSON.stringify(folders));
+
+    let activeFolderId = localStorage.getItem('botanique_active_folder') || folders[0].id;
+    if (!folders.some(f => f.id === activeFolderId)) {
+      activeFolderId = folders[0].id;
+    }
+
+    let plants = JSON.parse(localStorage.getItem('botanique_plants') || '[]');
+    let migrated = false;
+    plants.forEach(p => {
+      if (!p.folderId) {
+        p.folderId = activeFolderId;
+        migrated = true;
+      }
+      if (!p.commonName && p.name) {
+        p.commonName = p.name;
+        migrated = true;
+      }
+    });
+    if (migrated) localStorage.setItem('botanique_plants', JSON.stringify(plants));
+
+    let undoStack = [];
+    const MAX_UNDO = 30;
+
+    function pushUndoSnapshot(actionLabel = '') {
+      undoStack.push({
+        label: actionLabel,
+        folders: JSON.parse(JSON.stringify(folders)),
+        activeFolderId,
+        plants: JSON.parse(JSON.stringify(plants))
+      });
+      if (undoStack.length > MAX_UNDO) {
+        undoStack.shift();
+      }
+      refreshUndoButton();
+    }
+
+    function refreshUndoButton() {
+      const btn = document.getElementById('undoBtn');
+      if (!btn) return;
+      btn.disabled = undoStack.length === 0;
+      btn.title = undoStack.length > 0
+        ? `Annuler : ${undoStack[undoStack.length - 1].label || 'dernière action'}`
+        : 'Aucune action à annuler';
+    }
+
+    function undoLastAction() {
+      if (undoStack.length === 0) return;
+      const snap = undoStack.pop();
+      folders = snap.folders;
+      activeFolderId = snap.activeFolderId;
+      plants = snap.plants;
+      highlightedPlantId = null;
+      draftParcelle = null;
+
+      saveAllData();
+      refreshFolderSelects();
+      refreshUndoButton();
+      syncParcellesVisualsForActiveFolder(false);
+      renderDrawings();
+
+      if (document.getElementById('tableModal').style.display === 'flex') {
+        openTableModal();
+      }
+      if (document.getElementById('drawingsModal').style.display === 'flex') {
+        renderDrawingsListUI();
+      }
+    }
+
+    let markersLayer = L.layerGroup().addTo(map);
+    let drawingsLayer = L.layerGroup().addTo(map);
+    let draftDrawingLayer = L.layerGroup().addTo(map);
+
+    let highlightedPlantId = null;
+    let userMarker = null;
+    let userAccuracyCircle = null;
+    let gpsWatchId = null;
+    let shouldCenterNextGpsFix = false;
+    let lastKnownCoords = null;
+    let mapClickMode = null;
+    let currentPhotoFileForApi = null;
+    let currentPhotoCoords = null;
+
+    let draftParcelle = null;
+    let parcelleBorderLayer = null;
+    let parcelleBuildingsLayer = null;
+    let parcelleMeasurementsLayer = null;
+
+    const categoryColors = {
+      'Arbre': '#16a34a',
+      'Arbuste': '#0284c7',
+      'Vivace': '#d97706'
+    };
+
+    function getActiveFolder() {
+      return folders.find(f => f.id === activeFolderId) || folders[0];
+    }
+
+    function getActiveFolderParcelles() {
+      const folder = getActiveFolder();
+      return Array.isArray(folder?.parcelles) ? folder.parcelles : [];
+    }
+
+    function getActiveFolderDrawings() {
+      const folder = getActiveFolder();
+      if (!Array.isArray(folder.drawings)) folder.drawings = [];
+      return folder.drawings;
+    }
+
+    function isPointInsideAnyActiveParcelle(lng, lat) {
+      const list = getActiveFolderParcelles();
+      if (list.length === 0) return true;
+      return list.some(item => item && item.feature && isPointInGeoJsonFeature(lng, lat, item.feature));
+    }
+
+    function getActiveFolderPlants() {
+      let list = plants.filter(p => p.folderId === activeFolderId);
+      const pList = getActiveFolderParcelles();
+      if (pList.length > 0) {
+        list = list.filter(p => isPointInsideAnyActiveParcelle(p.lng, p.lat));
+      }
+      return list;
+    }
+
+    function saveAllData() {
+      localStorage.setItem('botanique_folders', JSON.stringify(folders));
+      localStorage.setItem('botanique_active_folder', activeFolderId);
+      localStorage.setItem('botanique_plants', JSON.stringify(plants));
+    }
+
+
+    // =========================================================================
+    // BANQUE DE PHOTOS PAR DOSSIER / PROJET (Stockage IndexedDB haute capacité)
+    // =========================================================================
+    const PHOTO_DB_NAME = 'BotaniquePhotoBankDB';
+    const PHOTO_STORE_NAME = 'project_photos';
+    let photoBankCache = []; // Métadonnées + dataUrl des photos du dossier actif
+    let photoCountsByFolder = {}; // { folderId: count }
+    let pendingPlantIdForPhotoBank = null;
+
+    function openPhotoBankDB() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) {
+          reject(new Error('IndexedDB non supporté par ce navigateur'));
+          return;
+        }
+        const req = indexedDB.open(PHOTO_DB_NAME, 1);
+        req.onupgradeneeded = (ev) => {
+          const db = ev.target.result;
+          if (!db.objectStoreNames.contains(PHOTO_STORE_NAME)) {
+            const store = db.createObjectStore(PHOTO_STORE_NAME, { keyPath: 'id' });
+            store.createIndex('folderId', 'folderId', { unique: false });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function dbGetAllPhotos() {
+      try {
+        const db = await openPhotoBankDB();
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(PHOTO_STORE_NAME, 'readonly');
+          const store = tx.objectStore(PHOTO_STORE_NAME);
+          const req = store.getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+        });
+      } catch (e) {
+        return [];
+      }
+    }
+
+    async function dbPutPhoto(photoRecord) {
+      const db = await openPhotoBankDB();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(PHOTO_STORE_NAME, 'readwrite');
+        const store = tx.objectStore(PHOTO_STORE_NAME);
+        const req = store.put(photoRecord);
+        req.onsuccess = () => resolve(photoRecord);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function dbDeletePhoto(photoId) {
+      const db = await openPhotoBankDB();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(PHOTO_STORE_NAME, 'readwrite');
+        const store = tx.objectStore(PHOTO_STORE_NAME);
+        const req = store.delete(photoId);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function dbDeletePhotosByFolder(folderId) {
+      const all = await dbGetAllPhotos();
+      const targets = all.filter(p => p.folderId === folderId);
+      for (const item of targets) {
+        await dbDeletePhoto(item.id);
+      }
+    }
+
+    async function refreshPhotoBankState() {
+      const all = await dbGetAllPhotos();
+      photoCountsByFolder = {};
+      all.forEach(p => {
+        photoCountsByFolder[p.folderId] = (photoCountsByFolder[p.folderId] || 0) + 1;
+      });
+      photoBankCache = all
+        .filter(p => p.folderId === activeFolderId)
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+      const activeCount = photoBankCache.length;
+      const hintEl = document.getElementById('photoBankCountHint');
+      if (hintEl) hintEl.innerText = String(activeCount);
+
+      refreshFolderSelects();
+      if (document.getElementById('photoBankModal').style.display === 'flex') {
+        renderPhotoBankGrid();
+      }
+      if (document.getElementById('plantModal').style.display === 'flex') {
+        renderAttachedPhotosInPlantModal();
+      }
+    }
+
+    function openPhotoBankModal() {
+      const folder = getActiveFolder();
+      document.getElementById('photoBankModalTitle').innerText = `🖼️ Banque de photos — ${folder.name}`;
+      document.getElementById('photoBankSearchInput').value = '';
+      document.getElementById('photoBankFilterSelect').value = 'ALL';
+      renderPhotoBankGrid();
+      document.getElementById('photoBankModal').style.display = 'flex';
+    }
+
+    function closePhotoBankModal() {
+      document.getElementById('photoBankModal').style.display = 'none';
+    }
+
+    function triggerAddPhotosToBank(source = 'gallery', linkedPlantId = null) {
+      pendingPlantIdForPhotoBank = linkedPlantId;
+      const inputId = source === 'camera' ? 'photoBankCameraInput' : 'photoBankGalleryInput';
+      document.getElementById(inputId).click();
+    }
+
+    function addPhotoForCurrentPlant() {
+      const plantId = document.getElementById('plantId').value;
+      if (!plantId) {
+        alert("Enregistrez d'abord la fiche plante avant d'y joindre des photos.");
+        return;
+      }
+      triggerAddPhotosToBank('gallery', plantId);
+    }
+
+    async function compressImageForBank(file, maxDim = 1600, quality = 0.84) {
+      if (typeof createImageBitmap === 'function') {
+        try {
+          const bitmap = await createImageBitmap(file);
+          let { width, height } = bitmap;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(bitmap, 0, 0, width, height);
+          bitmap.close();
+          return canvas.toDataURL('image/jpeg', quality);
+        } catch (_) {}
+      }
+
+      return await new Promise((resolve) => {
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(file);
+        img.onload = () => {
+          URL.revokeObjectURL(objectUrl);
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          resolve(null);
+        };
+        img.src = objectUrl;
+      });
+    }
+
+    async function handlePhotoBankFilesSelected(event) {
+      const files = Array.from(event.target.files || []);
+      event.target.value = '';
+      if (files.length === 0) return;
+
+      const folder = getActiveFolder();
+      const linkedPlant = pendingPlantIdForPhotoBank
+        ? plants.find(p => p.id === pendingPlantIdForPhotoBank)
+        : null;
+      pendingPlantIdForPhotoBank = null;
+
+      const coords = linkedPlant
+        ? { lat: linkedPlant.lat, lng: linkedPlant.lng }
+        : (lastKnownCoords ? { lat: lastKnownCoords.lat, lng: lastKnownCoords.lng } : null);
+
+      let addedCount = 0;
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const dataUrl = await compressImageForBank(file, 1600, 0.84);
+        if (!dataUrl) continue;
+
+        const baseName = (file.name || '').replace(/\.[^.]+$/, '').trim();
+        const defaultCaption = linkedPlant
+          ? `${linkedPlant.commonName || linkedPlant.name || 'Plante'}${files.length > 1 ? ` (${i + 1})` : ''}`
+          : (baseName || `Photo terrain ${photoBankCache.length + addedCount + 1}`);
+
+        const record = {
+          id: 'photo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+          folderId: folder.id,
+          plantId: linkedPlant ? linkedPlant.id : null,
+          caption: defaultCaption,
+          fileName: file.name || `photo_${Date.now()}.jpg`,
+          dataUrl,
+          lat: coords ? coords.lat : null,
+          lng: coords ? coords.lng : null,
+          createdAt: new Date().toISOString()
+        };
+
+        await dbPutPhoto(record);
+        addedCount++;
+      }
+
+      await refreshPhotoBankState();
+      if (addedCount === 0) {
+        alert("Impossible de lire ces fichiers image (vérifiez le format JPEG/PNG).");
+      }
+    }
+
+    async function saveCurrentIdentifyPhotoToBank() {
+      const previewEl = document.getElementById('photoPreview');
+      const dataUrl = previewEl?.src || '';
+      if (!dataUrl || !dataUrl.startsWith('data:image')) {
+        alert("Aucune photo chargée à archiver.");
+        return;
+      }
+      const folder = getActiveFolder();
+      const rawName = document.getElementById('customIdentifiedName').value.trim();
+      const caption = rawName ? rawName.split('|')[0].trim() : `Relevé photo ${photoBankCache.length + 1}`;
+
+      const record = {
+        id: 'photo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        folderId: folder.id,
+        plantId: null,
+        caption,
+        fileName: `${normalizeName(caption).replace(/\s+/g, '_') || 'photo'}.jpg`,
+        dataUrl,
+        lat: currentPhotoCoords ? currentPhotoCoords.lat : null,
+        lng: currentPhotoCoords ? currentPhotoCoords.lng : null,
+        createdAt: new Date().toISOString()
+      };
+
+      await dbPutPhoto(record);
+      await refreshPhotoBankState();
+      alert(`✅ Photo enregistrée dans la banque du dossier "${folder.name}" !`);
+    }
+
+    async function updatePhotoBankCaption(photoId, newCaption) {
+      const item = photoBankCache.find(p => p.id === photoId);
+      if (!item) return;
+      item.caption = newCaption.trim() || 'Photo sans titre';
+      await dbPutPhoto(item);
+    }
+
+    async function deletePhotoFromBank(photoId) {
+      if (!confirm('Supprimer cette photo de la banque du projet ?')) return;
+      await dbDeletePhoto(photoId);
+      await refreshPhotoBankState();
+    }
+
+    function locatePhotoOnMap(photoId) {
+      const item = photoBankCache.find(p => p.id === photoId);
+      if (!item || item.lat == null || item.lng == null) {
+        alert("Cette photo n'a pas de coordonnées GPS associées.");
+        return;
+      }
+      closePhotoBankModal();
+      map.setView([item.lat, item.lng], 21);
+      L.popup()
+        .setLatLng([item.lat, item.lng])
+        .setContent(`<strong>📸 ${escapeHtml(item.caption || 'Photo')}</strong><br><img src="${item.dataUrl}" style="width:180px; border-radius:8px; margin-top:6px;" />`)
+        .openOn(map);
+    }
+
+    function openPhotoLightbox(photoId) {
+      const item = photoBankCache.find(p => p.id === photoId);
+      if (!item) return;
+      document.getElementById('lightboxImg').src = item.dataUrl;
+      const dateTxt = item.createdAt ? new Date(item.createdAt).toLocaleString('fr-FR') : '';
+      const gpsTxt = (item.lat != null && item.lng != null) ? ` • GPS : ${item.lat.toFixed(6)}, ${item.lng.toFixed(6)}` : '';
+      document.getElementById('lightboxInfo').innerHTML =
+        `<strong>${escapeHtml(item.caption || 'Photo du projet')}</strong><div style="font-size:12px; color:#cbd5e1; margin-top:4px;">${dateTxt}${gpsTxt}</div>`;
+      document.getElementById('photoLightbox').style.display = 'flex';
+    }
+
+    function closePhotoLightbox() {
+      document.getElementById('photoLightbox').style.display = 'none';
+    }
+
+    function renderPhotoBankGrid() {
+      const grid = document.getElementById('photoBankGrid');
+      const statsEl = document.getElementById('photoBankStats');
+      if (!grid) return;
+
+      const folder = getActiveFolder();
+      document.getElementById('photoBankModalTitle').innerText = `🖼️ Banque de photos — ${folder.name}`;
+
+      const q = normalizeName(document.getElementById('photoBankSearchInput')?.value || '');
+      const filterType = document.getElementById('photoBankFilterSelect')?.value || 'ALL';
+
+      let list = [...photoBankCache];
+      if (filterType === 'GPS') {
+        list = list.filter(p => p.lat != null && p.lng != null);
+      } else if (filterType === 'PLANT') {
+        list = list.filter(p => Boolean(p.plantId));
+      }
+      if (q) {
+        list = list.filter(p => {
+          const linkedPlant = p.plantId ? plants.find(pl => pl.id === p.plantId) : null;
+          const hay = normalizeName([p.caption, p.fileName, linkedPlant?.commonName, linkedPlant?.latinName, p.createdAt].filter(Boolean).join(' '));
+          return hay.includes(q);
+        });
+      }
+
+      statsEl.innerText = `${photoBankCache.length} photo${photoBankCache.length > 1 ? 's' : ''} dans ce dossier`;
+
+      if (list.length === 0) {
+        grid.innerHTML = `<div style="grid-column: 1 / -1; text-align:center; padding:28px 14px; color:#64748b; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:12px;">
+          Aucune photo dans ce dossier pour le moment.<br>Cliquez sur <strong>« Importer des photos »</strong> ou <strong>« Prendre une photo »</strong> pour constituer la banque d'images du projet.
+        </div>`;
+        return;
+      }
+
+      grid.innerHTML = '';
+      list.forEach(item => {
+        const linkedPlant = item.plantId ? plants.find(pl => pl.id === item.plantId) : null;
+        const dateStr = item.createdAt ? new Date(item.createdAt).toLocaleDateString('fr-FR') : '';
+        const hasGps = item.lat != null && item.lng != null;
+
+        const card = document.createElement('div');
+        card.className = 'photobank-card';
+
+        const badgeTxt = linkedPlant
+          ? `🌱 ${escapeHtml(linkedPlant.commonName || linkedPlant.name || 'Plante')}`
+          : (hasGps ? '📍 GPS' : '🖼️ Projet');
+
+        card.innerHTML = `
+          <div class="photobank-thumb-wrap" onclick="openPhotoLightbox('${item.id}')" title="Cliquer pour agrandir">
+            <img src="${item.dataUrl}" alt="${escapeHtml(item.caption || 'Photo')}" loading="lazy" />
+            <span class="photobank-badge-tag">${badgeTxt}</span>
+          </div>
+          <div class="photobank-card-body">
+            <input type="text" class="photobank-caption-input" value="${escapeHtml(item.caption || '')}" placeholder="Légende / Titre..." onchange="updatePhotoBankCaption('${item.id}', this.value)" />
+            <div class="photobank-meta">
+              📅 ${dateStr}${hasGps ? `<br>📍 ${item.lat.toFixed(5)}, ${item.lng.toFixed(5)}` : ''}
+            </div>
+            <div class="photobank-card-actions">
+              ${hasGps ? `<button type="button" class="btn-blue" onclick="locatePhotoOnMap('${item.id}')" title="Voir sur la carte">📍 Carte</button>` : ''}
+              <button type="button" class="btn-dark" onclick="openPhotoLightbox('${item.id}')" title="Agrandir">🔍</button>
+              <button type="button" class="btn-danger" onclick="deletePhotoFromBank('${item.id}')" title="Supprimer">🗑️</button>
+            </div>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    function renderAttachedPhotosInPlantModal() {
+      const box = document.getElementById('plantAttachedPhotosBox');
+      const thumbs = document.getElementById('plantAttachedThumbs');
+      const plantId = document.getElementById('plantId').value;
+      if (!box || !thumbs) return;
+
+      if (!plantId) {
+        box.style.display = 'none';
+        return;
+      }
+
+      const linked = photoBankCache.filter(p => p.plantId === plantId);
+      box.style.display = 'block';
+      thumbs.innerHTML = '';
+
+      if (linked.length === 0) {
+        thumbs.innerHTML = '<span style="font-size:11.5px; color:#475569;">Aucune photo terrain liée à cette plante.</span>';
+        return;
+      }
+
+      linked.forEach(item => {
+        const img = document.createElement('img');
+        img.src = item.dataUrl;
+        img.alt = item.caption || 'Photo plante';
+        img.title = item.caption || 'Cliquer pour agrandir';
+        img.onclick = () => openPhotoLightbox(item.id);
+        thumbs.appendChild(img);
+      });
+    }
+
+    async function exportPhotoBankZip() {
+      const folder = getActiveFolder();
+      if (photoBankCache.length === 0) {
+        alert(`Le dossier "${folder.name}" ne contient aucune photo à exporter.`);
+        return;
+      }
+      if (typeof JSZip === 'undefined') {
+        alert("Bibliothèque ZIP indisponible (vérifiez votre connexion Internet).");
+        return;
+      }
+
+      const zip = new JSZip();
+      const folderSlug = normalizeName(folder.name).replace(/\s+/g, '_') || 'projet';
+      const imgDir = zip.folder(`Banque_Photos_${folderSlug}`);
+
+      const indexRows = ['N°;Fichier;Légende;Plante associée;Latitude;Longitude;Date'];
+
+      photoBankCache.forEach((item, idx) => {
+        const base64Data = (item.dataUrl || '').split(',')[1];
+        if (!base64Data) return;
+        const safeCaption = normalizeName(item.caption).replace(/\s+/g, '_').slice(0, 40) || `photo_${idx + 1}`;
+        const fileName = `${String(idx + 1).padStart(2, '0')}_${safeCaption}.jpg`;
+        imgDir.file(fileName, base64Data, { base64: true });
+
+        const linkedPlant = item.plantId ? plants.find(pl => pl.id === item.plantId) : null;
+        indexRows.push([
+          idx + 1,
+          fileName,
+          `"${(item.caption || '').replace(/"/g, '""')}"`,
+          `"${(linkedPlant ? (linkedPlant.commonName || linkedPlant.name || '') : '').replace(/"/g, '""')}"`,
+          item.lat ?? '',
+          item.lng ?? '',
+          item.createdAt || ''
+        ].join(';'));
+      });
+
+      imgDir.file('index_photos.csv', '﻿' + indexRows.join('
+'));
+
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const dateStr = new Date().toISOString().slice(0, 10);
+      triggerDownloadBlob(blob, `Banque_Photos_${folderSlug}_${dateStr}.zip`);
+    }
+
+    function refreshFolderSelects() {
+      const topSelect = document.getElementById('folderSelect');
+      const plantSelect = document.getElementById('plantFolder');
+      topSelect.innerHTML = '';
+      plantSelect.innerHTML = '';
+
+      folders.forEach(f => {
+        const pCount = (f.parcelles || []).length;
+        const phCount = photoCountsByFolder[f.id] || 0;
+        const badges = [
+          pCount > 0 ? `${pCount} parc.` : '',
+          phCount > 0 ? `${phCount} 📷` : ''
+        ].filter(Boolean).join(', ');
+        const opt1 = document.createElement('option');
+        opt1.value = f.id;
+        opt1.textContent = `📁 ${f.name}${badges ? ` (${badges})` : ''}`;
+        if (f.id === activeFolderId) opt1.selected = true;
+        topSelect.appendChild(opt1);
+
+        const opt2 = document.createElement('option');
+        opt2.value = f.id;
+        opt2.textContent = f.name;
+        plantSelect.appendChild(opt2);
+      });
+    }
+
+    function switchActiveFolder(folderId) {
+      activeFolderId = folderId;
+      highlightedPlantId = null;
+      draftParcelle = null;
+      cancelActiveDrawing();
+      saveAllData();
+      refreshFolderSelects();
+      syncParcellesVisualsForActiveFolder(true);
+      renderDrawings();
+      refreshPhotoBankState();
+      if (document.getElementById('tableModal').style.display === 'flex') {
+        openTableModal();
+      }
+    }
+
+    function createFolder() {
+      const input = document.getElementById('newFolderName');
+      const name = input.value.trim();
+      if (!name) return;
+
+      pushUndoSnapshot(`Création dossier "${name}"`);
+      const newFolder = { id: 'folder_' + Date.now(), name, parcelles: [], drawings: [] };
+      folders.push(newFolder);
+      activeFolderId = newFolder.id;
+      input.value = '';
+      saveAllData();
+      refreshFolderSelects();
+      syncParcellesVisualsForActiveFolder(false);
+      renderDrawings();
+      if (document.getElementById('tableModal').style.display === 'flex') {
+        openTableModal();
+      }
+    }
+
+    function deleteFolder(folderId) {
+      if (folders.length <= 1) {
+        alert("Vous devez garder au moins un dossier.");
+        return;
+      }
+      const folder = folders.find(f => f.id === folderId);
+      const count = plants.filter(p => p.folderId === folderId).length;
+      if (!confirm(`Supprimer le dossier "${folder.name}" et ses ${count} plante(s) ?`)) return;
+
+      pushUndoSnapshot(`Suppression dossier "${folder.name}"`);
+      folders = folders.filter(f => f.id !== folderId);
+      plants = plants.filter(p => p.folderId !== folderId);
+      dbDeletePhotosByFolder(folderId).then(() => refreshPhotoBankState());
+      if (activeFolderId === folderId) {
+        activeFolderId = folders[0].id;
+      }
+      saveAllData();
+      refreshFolderSelects();
+      syncParcellesVisualsForActiveFolder(true);
+      renderDrawings();
+      if (document.getElementById('tableModal').style.display === 'flex') {
+        openTableModal();
+      }
+    }
+
+    function renderTableFolderChips() {
+      const container = document.getElementById('tableFolderChips');
+      if (!container) return;
+      container.innerHTML = '';
+
+      folders.forEach(f => {
+        const count = plants.filter(p => p.folderId === f.id).length;
+        const pCount = (f.parcelles || []).length;
+        const phCount = photoCountsByFolder[f.id] || 0;
+        const isCurrent = f.id === activeFolderId;
+        const pill = document.createElement('div');
+        pill.className = `folder-pill ${isCurrent ? 'active' : ''}`;
+
+        const labelBtn = document.createElement('span');
+        labelBtn.style.cursor = 'pointer';
+        labelBtn.textContent = `${f.name} (${count})${pCount > 0 ? ` • ${pCount} parc.` : ''}${phCount > 0 ? ` • ${phCount} 📷` : ''}`;
+        labelBtn.onclick = () => switchActiveFolder(f.id);
+        pill.appendChild(labelBtn);
+
+        if (folders.length > 1) {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn-danger';
+          delBtn.textContent = '✕';
+          delBtn.title = 'Supprimer ce dossier';
+          delBtn.onclick = (e) => {
+            e.stopPropagation();
+            deleteFolder(f.id);
+          };
+          pill.appendChild(delBtn);
+        }
+
+        container.appendChild(pill);
+      });
+    }
+
+    const drawStyle = {
+      color: '#2563eb',
+      weight: 3,
+      dashed: false
+    };
+
+    let activeDrawTool = null;
+    let draftDrawPoints = [];
+    let isPenStrokeActive = false;
+    let activePenPointerId = null;
+
+    function setDrawColor(hex, btnEl) {
+      drawStyle.color = hex;
+      document.querySelectorAll('#drawColorSwatches .color-swatch').forEach(b => b.classList.remove('active'));
+      if (btnEl) btnEl.classList.add('active');
+    }
+
+    function computePolylineLengthM(points) {
+      if (!Array.isArray(points) || points.length < 2) return 0;
+      let total = 0;
+      for (let i = 0; i < points.length - 1; i++) {
+        total += map.distance([points[i].lat, points[i].lng], [points[i + 1].lat, points[i + 1].lng]);
+      }
+      return total;
+    }
+
+    function computePolygonAreaAndPerimeterM(points) {
+      if (!Array.isArray(points) || points.length < 3) {
+        return { areaM2: 0, perimeterM: computePolylineLengthM(points) };
+      }
+      const refLat = points.reduce((s, p) => s + p.lat, 0) / points.length;
+      const refLng = points.reduce((s, p) => s + p.lng, 0) / points.length;
+      const ptsM = points.map(p => latLngToMeters(p.lat, p.lng, refLat, refLng));
+
+      let doubleArea = 0;
+      let perimeterM = 0;
+      for (let i = 0; i < ptsM.length; i++) {
+        const p1 = ptsM[i];
+        const p2 = ptsM[(i + 1) % ptsM.length];
+        doubleArea += (p1.x * p2.y - p2.x * p1.y);
+        perimeterM += Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      }
+      return { areaM2: Math.abs(doubleArea) / 2, perimeterM };
+    }
+
+    function startDrawingMode(tool) {
+      disableMapClickMode();
+      activeDrawTool = tool;
+      draftDrawPoints = [];
+      isPenStrokeActive = false;
+      activePenPointerId = null;
+      draftDrawingLayer.clearLayers();
+
+      document.body.classList.add('drawing-active');
+      const toolbar = document.getElementById('drawing-toolbar');
+      const textEl = document.getElementById('drawing-toolbar-text');
+      const undoPtBtn = document.getElementById('drawUndoPointBtn');
+      const finishBtn = document.getElementById('drawFinishBtn');
+
+      if (tool === 'polyline') {
+        textEl.innerText = '📏 Touchez ou cliquez pour poser les sommets de la ligne';
+        undoPtBtn.style.display = 'inline-flex';
+        finishBtn.style.display = 'inline-flex';
+      } else if (tool === 'polygon') {
+        textEl.innerText = '⬠ Posez les sommets de la zone (min. 3 points)';
+        undoPtBtn.style.display = 'inline-flex';
+        finishBtn.style.display = 'inline-flex';
+      } else if (tool === 'freehand') {
+        map.dragging.disable();
+        textEl.innerText = '✍️ Posez le stylet (ou doigt) sur la carte et tracez librement';
+        undoPtBtn.style.display = 'none';
+        finishBtn.style.display = 'none';
+      } else if (tool === 'text') {
+        textEl.innerText = '🏷️ Touchez l’emplacement où placer le texte';
+        undoPtBtn.style.display = 'none';
+        finishBtn.style.display = 'none';
+      }
+
+      toolbar.style.display = 'flex';
+    }
+
+    function cancelActiveDrawing() {
+      activeDrawTool = null;
+      draftDrawPoints = [];
+      isPenStrokeActive = false;
+      activePenPointerId = null;
+      draftDrawingLayer.clearLayers();
+      document.body.classList.remove('drawing-active');
+      document.getElementById('drawing-toolbar').style.display = 'none';
+      if (!map.dragging.enabled()) {
+        map.dragging.enable();
+      }
+    }
+
+    function undoLastDraftPoint() {
+      if (!activeDrawTool || draftDrawPoints.length === 0) return;
+      draftDrawPoints.pop();
+      renderDraftDrawingPreview();
+    }
+
+    function renderDraftDrawingPreview() {
+      draftDrawingLayer.clearLayers();
+      if (draftDrawPoints.length === 0) return;
+
+      const latLngs = draftDrawPoints.map(p => [p.lat, p.lng]);
+      const dashArray = drawStyle.dashed ? '8, 8' : null;
+
+      if (activeDrawTool === 'polygon' && latLngs.length >= 3) {
+        L.polygon(latLngs, {
+          color: drawStyle.color,
+          weight: drawStyle.weight,
+          dashArray,
+          fillColor: drawStyle.color,
+          fillOpacity: 0.16,
+          interactive: false
+        }).addTo(draftDrawingLayer);
+      } else if (latLngs.length >= 2) {
+        L.polyline(latLngs, {
+          color: drawStyle.color,
+          weight: drawStyle.weight,
+          dashArray,
+          interactive: false
+        }).addTo(draftDrawingLayer);
+      }
+
+      if (activeDrawTool === 'polyline' || activeDrawTool === 'polygon') {
+        draftDrawPoints.forEach((pt, idx) => {
+          L.circleMarker([pt.lat, pt.lng], {
+            radius: idx === draftDrawPoints.length - 1 ? 6 : 4.5,
+            color: '#ffffff',
+            weight: 2,
+            fillColor: drawStyle.color,
+            fillOpacity: 1,
+            interactive: false
+          }).addTo(draftDrawingLayer);
+        });
+
+        for (let i = 0; i < draftDrawPoints.length - 1; i++) {
+          const p1 = draftDrawPoints[i];
+          const p2 = draftDrawPoints[i + 1];
+          const segM = map.distance([p1.lat, p1.lng], [p2.lat, p2.lng]);
+          if (segM >= 0.4) {
+            const icon = L.divIcon({
+              className: '',
+              html: `<div class="draw-measure-label">${segM.toFixed(1)} m</div>`,
+              iconSize: [56, 18],
+              iconAnchor: [28, 9]
+            });
+            L.marker([(p1.lat + p2.lat) / 2, (p1.lng + p2.lng) / 2], { icon, interactive: false }).addTo(draftDrawingLayer);
+          }
+        }
+      }
+
+      const textEl = document.getElementById('drawing-toolbar-text');
+      if (activeDrawTool === 'polyline' && draftDrawPoints.length >= 2) {
+        const totalM = computePolylineLengthM(draftDrawPoints);
+        textEl.innerText = `📏 Longueur totale : ${totalM.toFixed(2)} m (${draftDrawPoints.length} pts)`;
+      } else if (activeDrawTool === 'polygon' && draftDrawPoints.length >= 3) {
+        const { areaM2, perimeterM } = computePolygonAreaAndPerimeterM(draftDrawPoints);
+        textEl.innerText = `⬠ Surface : ${Math.round(areaM2)} m² • Périmètre : ${perimeterM.toFixed(1)} m`;
+      }
+    }
+
+    function finishActiveDrawing() {
+      if (!activeDrawTool) return;
+
+      if (activeDrawTool === 'polyline' || activeDrawTool === 'freehand') {
+        if (draftDrawPoints.length < 2) {
+          cancelActiveDrawing();
+          return;
+        }
+        const totalM = computePolylineLengthM(draftDrawPoints);
+        const defaultName = activeDrawTool === 'freehand'
+          ? `Tracé libre (${totalM.toFixed(1)} m)`
+          : `Ligne (${totalM.toFixed(1)} m)`;
+        const userLabel = prompt('Nom / étiquette de cette ligne (laisser vide pour garder la mesure) :', defaultName);
+        if (userLabel === null) {
+          cancelActiveDrawing();
+          return;
+        }
+
+        const folder = getActiveFolder();
+        pushUndoSnapshot(`Ajout tracé dans "${folder.name}"`);
+        getActiveFolderDrawings().push({
+          id: 'draw_' + Date.now(),
+          type: activeDrawTool,
+          label: userLabel.trim() || defaultName,
+          color: drawStyle.color,
+          weight: drawStyle.weight,
+          dashed: drawStyle.dashed,
+          points: draftDrawPoints.map(p => ({ lat: p.lat, lng: p.lng }))
+        });
+      } else if (activeDrawTool === 'polygon') {
+        if (draftDrawPoints.length < 3) {
+          alert('Placez au moins 3 points pour fermer une zone.');
+          return;
+        }
+        const { areaM2 } = computePolygonAreaAndPerimeterM(draftDrawPoints);
+        const defaultName = `Zone (${Math.round(areaM2)} m²)`;
+        const userLabel = prompt('Nom de cette zone / massif :', defaultName);
+        if (userLabel === null) {
+          cancelActiveDrawing();
+          return;
+        }
+
+        const folder = getActiveFolder();
+        pushUndoSnapshot(`Ajout zone dans "${folder.name}"`);
+        getActiveFolderDrawings().push({
+          id: 'draw_' + Date.now(),
+          type: 'polygon',
+          label: userLabel.trim() || defaultName,
+          color: drawStyle.color,
+          weight: drawStyle.weight,
+          dashed: drawStyle.dashed,
+          points: draftDrawPoints.map(p => ({ lat: p.lat, lng: p.lng }))
+        });
+      }
+
+      saveAllData();
+      cancelActiveDrawing();
+      renderDrawings();
+    }
+
+    function handleMapPointerClickForDrawing(latlng) {
+      if (activeDrawTool === 'polyline' || activeDrawTool === 'polygon') {
+        draftDrawPoints.push({ lat: latlng.lat, lng: latlng.lng });
+        renderDraftDrawingPreview();
+      } else if (activeDrawTool === 'text') {
+        const txt = prompt('Texte de l’étiquette à afficher sur la carte :');
+        if (txt && txt.trim()) {
+          const folder = getActiveFolder();
+          pushUndoSnapshot(`Ajout texte "${txt.trim()}"`);
+          getActiveFolderDrawings().push({
+            id: 'draw_' + Date.now(),
+            type: 'text',
+            label: txt.trim(),
+            color: drawStyle.color,
+            weight: drawStyle.weight,
+            dashed: false,
+            points: [{ lat: latlng.lat, lng: latlng.lng }]
+          });
+          saveAllData();
+          renderDrawings();
+        }
+        cancelActiveDrawing();
+      }
+    }
+
+    const mapContainerEl = map.getContainer();
+
+    function clientEventToLatLng(ev) {
+      const rect = mapContainerEl.getBoundingClientRect();
+      const pt = L.point(ev.clientX - rect.left, ev.clientY - rect.top);
+      return map.containerPointToLatLng(pt);
+    }
+
+    mapContainerEl.addEventListener('pointerdown', (ev) => {
+      if (ev.pointerType === 'pen') {
+        const badge = document.getElementById('stylusIndicator');
+        if (badge) badge.innerText = '🖊️ Stylet détecté';
+      }
+
+      if (!activeDrawTool) return;
+
+      if (activeDrawTool === 'freehand') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        isPenStrokeActive = true;
+        activePenPointerId = ev.pointerId;
+        try { mapContainerEl.setPointerCapture(ev.pointerId); } catch (_) {}
+        const ll = clientEventToLatLng(ev);
+        draftDrawPoints = [{ lat: ll.lat, lng: ll.lng, pressure: ev.pressure || 0.5 }];
+        renderDraftDrawingPreview();
+      }
+    }, { passive: false });
+
+    mapContainerEl.addEventListener('pointermove', (ev) => {
+      if (activeDrawTool !== 'freehand' || !isPenStrokeActive) return;
+      if (activePenPointerId !== null && ev.pointerId !== activePenPointerId) return;
+
+      ev.preventDefault();
+      ev.stopPropagation();
+      const ll = clientEventToLatLng(ev);
+      const lastPt = draftDrawPoints[draftDrawPoints.length - 1];
+      if (!lastPt || map.distance([lastPt.lat, lastPt.lng], [ll.lat, ll.lng]) >= 0.15) {
+        draftDrawPoints.push({ lat: ll.lat, lng: ll.lng, pressure: ev.pressure || 0.5 });
+        renderDraftDrawingPreview();
+      }
+    }, { passive: false });
+
+    function endFreehandStroke(ev) {
+      if (activeDrawTool !== 'freehand' || !isPenStrokeActive) return;
+      if (activePenPointerId !== null && ev.pointerId !== activePenPointerId) return;
+      isPenStrokeActive = false;
+      activePenPointerId = null;
+      try { mapContainerEl.releasePointerCapture(ev.pointerId); } catch (_) {}
+      finishActiveDrawing();
+    }
+
+    mapContainerEl.addEventListener('pointerup', endFreehandStroke);
+    mapContainerEl.addEventListener('pointercancel', endFreehandStroke);
+
+    map.on('dblclick', (e) => {
+      if (activeDrawTool === 'polyline' || activeDrawTool === 'polygon') {
+        L.DomEvent.stop(e);
+        finishActiveDrawing();
+      }
+    });
+
+    function renderDrawings() {
+      drawingsLayer.clearLayers();
+      const list = getActiveFolderDrawings();
+
+      const btn = document.getElementById('drawDropdownBtn');
+      const labelEl = document.getElementById('drawBtnLabel');
+      const hintEl = document.getElementById('drawCountHint');
+      if (hintEl) hintEl.innerText = String(list.length);
+
+      if (list.length > 0) {
+        btn.classList.add('has-active-draw');
+        labelEl.innerText = `Dessin (${list.length})`;
+      } else {
+        btn.classList.remove('has-active-draw');
+        labelEl.innerText = 'Dessin';
+      }
+
+      list.forEach(item => {
+        if (!item || !Array.isArray(item.points) || item.points.length === 0) return;
+        const color = item.color || '#2563eb';
+        const weight = item.weight || 3;
+        const dashArray = item.dashed ? '8, 8' : null;
+        const latLngs = item.points.map(p => [p.lat, p.lng]);
+
+        if (item.type === 'text') {
+          const p0 = item.points[0];
+          const icon = L.divIcon({
+            className: '',
+            html: `<div class="map-text-note" style="border-color:${color}; color:${color};">${escapeHtml(item.label || 'Note')}</div>`,
+            iconSize: null
+          });
+          const m = L.marker([p0.lat, p0.lng], { icon, draggable: true });
+          m.on('click', () => openEditDrawingInModal(item.id));
+          m.on('dragstart', () => pushUndoSnapshot(`Déplacement texte "${item.label}"`));
+          m.on('dragend', (ev) => {
+            const np = ev.target.getLatLng();
+            item.points = [{ lat: np.lat, lng: np.lng }];
+            saveAllData();
+          });
+          drawingsLayer.addLayer(m);
+          return;
+        }
+
+        if (item.type === 'polygon' && latLngs.length >= 3) {
+          const poly = L.polygon(latLngs, {
+            color,
+            weight,
+            dashArray,
+            fillColor: color,
+            fillOpacity: 0.14
+          });
+          poly.on('click', () => openEditDrawingInModal(item.id));
+          drawingsLayer.addLayer(poly);
+
+          const bounds = poly.getBounds();
+          if (bounds.isValid()) {
+            const { areaM2 } = computePolygonAreaAndPerimeterM(item.points);
+            const labelTxt = item.label || `${Math.round(areaM2)} m²`;
+            const icon = L.divIcon({
+              className: '',
+              html: `<div class="draw-measure-label" style="border-color:${color};">${escapeHtml(labelTxt)}</div>`,
+              iconSize: null
+            });
+            L.marker(bounds.getCenter(), { icon, interactive: false }).addTo(drawingsLayer);
+          }
+          return;
+        }
+
+        if (latLngs.length >= 2) {
+          const line = L.polyline(latLngs, {
+            color,
+            weight,
+            dashArray
+          });
+          line.on('click', () => openEditDrawingInModal(item.id));
+          drawingsLayer.addLayer(line);
+
+          if (item.type === 'polyline') {
+            for (let i = 0; i < item.points.length - 1; i++) {
+              const p1 = item.points[i];
+              const p2 = item.points[i + 1];
+              const segM = map.distance([p1.lat, p1.lng], [p2.lat, p2.lng]);
+              if (segM >= 1.0) {
+                const icon = L.divIcon({
+                  className: '',
+                  html: `<div class="draw-measure-label" style="border-color:${color};">${segM.toFixed(1)} m</div>`,
+                  iconSize: [54, 18],
+                  iconAnchor: [27, 9]
+                });
+                L.marker([(p1.lat + p2.lat) / 2, (p1.lng + p2.lng) / 2], { icon, interactive: false }).addTo(drawingsLayer);
+              }
+            }
+          }
+
+          if (item.label) {
+            const midIdx = Math.floor(item.points.length / 2);
+            const midPt = item.points[midIdx];
+            const icon = L.divIcon({
+              className: '',
+              html: `<div class="draw-measure-label" style="border-color:${color};">${escapeHtml(item.label)}</div>`,
+              iconSize: null
+            });
+            L.marker([midPt.lat, midPt.lng], { icon, interactive: false }).addTo(drawingsLayer);
+          }
+        }
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function openDrawingsModal() {
+      document.getElementById('editSingleDrawingBox').style.display = 'none';
+      renderDrawingsListUI();
+      document.getElementById('drawingsModal').style.display = 'flex';
+    }
+
+    function closeDrawingsModal() {
+      document.getElementById('drawingsModal').style.display = 'none';
+    }
+
+    function openEditDrawingInModal(drawingId) {
+      const list = getActiveFolderDrawings();
+      const item = list.find(d => d.id === drawingId);
+      if (!item) return;
+
+      document.getElementById('editDrawingId').value = item.id;
+      document.getElementById('editDrawingLabel').value = item.label || '';
+      document.getElementById('editDrawingColor').value = item.color || '#2563eb';
+      document.getElementById('editDrawingWeight').value = String(item.weight || 3);
+      document.getElementById('editDrawingDashed').value = item.dashed ? 'dashed' : 'solid';
+      document.getElementById('editSingleDrawingBox').style.display = 'block';
+
+      renderDrawingsListUI();
+      document.getElementById('drawingsModal').style.display = 'flex';
+    }
+
+    function saveEditedDrawing() {
+      const id = document.getElementById('editDrawingId').value;
+      const list = getActiveFolderDrawings();
+      const item = list.find(d => d.id === id);
+      if (!item) return;
+
+      pushUndoSnapshot(`Modification tracé "${item.label}"`);
+      item.label = document.getElementById('editDrawingLabel').value.trim();
+      item.color = document.getElementById('editDrawingColor').value;
+      item.weight = parseInt(document.getElementById('editDrawingWeight').value, 10) || 3;
+      item.dashed = document.getElementById('editDrawingDashed').value === 'dashed';
+
+      saveAllData();
+      renderDrawings();
+      document.getElementById('editSingleDrawingBox').style.display = 'none';
+      renderDrawingsListUI();
+    }
+
+    function deleteEditingDrawing() {
+      const id = document.getElementById('editDrawingId').value;
+      deleteDrawingById(id);
+      document.getElementById('editSingleDrawingBox').style.display = 'none';
+    }
+
+    function deleteDrawingById(drawingId) {
+      const folder = getActiveFolder();
+      const list = getActiveFolderDrawings();
+      const target = list.find(d => d.id === drawingId);
+      if (!target) return;
+
+      pushUndoSnapshot(`Suppression tracé "${target.label}"`);
+      folder.drawings = list.filter(d => d.id !== drawingId);
+      saveAllData();
+      renderDrawings();
+      renderDrawingsListUI();
+    }
+
+    function renderDrawingsListUI() {
+      const container = document.getElementById('drawingsListContainer');
+      const list = getActiveFolderDrawings();
+
+      if (list.length === 0) {
+        container.innerHTML = '<p style="font-size:13px; color:#64748b;">Aucun tracé dessiné dans ce dossier. Utilisez le menu <strong>✏️ Dessin</strong> pour tracer des lignes, zones ou annotations au stylet.</p>';
+        return;
+      }
+
+      container.innerHTML = '';
+      list.forEach(item => {
+        const typeNames = { polyline: '📏 Ligne', polygon: '⬠ Zone', freehand: '✍️ Tracé libre', text: '🏷️ Texte' };
+        let metricTxt = '';
+        if (item.type === 'polyline' || item.type === 'freehand') {
+          metricTxt = `${computePolylineLengthM(item.points).toFixed(1)} m`;
+        } else if (item.type === 'polygon') {
+          const { areaM2 } = computePolygonAreaAndPerimeterM(item.points);
+          metricTxt = `${Math.round(areaM2)} m²`;
+        }
+
+        const row = document.createElement('div');
+        row.className = 'drawing-list-row';
+        row.innerHTML = `
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span style="width:16px; height:16px; border-radius:50%; background:${item.color || '#2563eb'}; display:inline-block; flex-shrink:0;"></span>
+            <div>
+              <strong>${escapeHtml(item.label || typeNames[item.type] || 'Tracé')}</strong>
+              <div style="font-size:11.5px; color:#64748b;">${typeNames[item.type] || ''}${metricTxt ? ` • ${metricTxt}` : ''}</div>
+            </div>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn-blue" style="padding:5px 9px; font-size:12px;" onclick="openEditDrawingInModal('${item.id}')">✏️</button>
+            <button type="button" class="btn-danger" style="padding:5px 9px; font-size:12px;" onclick="deleteDrawingById('${item.id}')">🗑️</button>
+          </div>
+        `;
+        container.appendChild(row);
+      });
+    }
+
+    function formatParcelleLabel(pItem, idx = 0) {
+      const props = pItem?.feature?.properties || {};
+      const section = props.section || '';
+      const numero = props.numero || '';
+      const commune = props.nom_com || props.code_com || '';
+      const ref = [commune, section && numero ? `Sect. ${section} n°${numero}` : ''].filter(Boolean).join(' • ');
+      return ref || `Parcelle #${idx + 1}`;
+    }
+
+    function renderDraftParcelleUI() {
+      const draftBox = document.getElementById('parcelleDraftBox');
+      const summaryEl = document.getElementById('parcelleDraftSummary');
+      if (!draftParcelle) {
+        draftBox.style.display = 'none';
+        return;
+      }
+      const areaM2 = Math.round(draftParcelle.metrics?.areaM2 || 0).toLocaleString('fr-FR');
+      const bCount = (draftParcelle.buildings || []).length;
+      summaryEl.innerText = `✓ Parcelle sélectionnée : ${formatParcelleLabel(draftParcelle)} • ${areaM2} m² • ${bCount} bâti(s)`;
+      draftBox.style.display = 'block';
+    }
+
+    function renderSavedParcellesListUI() {
+      const listBox = document.getElementById('parcelleListBox');
+      const clearBtn = document.getElementById('clearParcelleModalBtn');
+      const pList = getActiveFolderParcelles();
+
+      clearBtn.style.display = pList.length > 0 ? 'flex' : 'none';
+
+      if (pList.length === 0) {
+        listBox.innerHTML = '<strong>Parcelles enregistrées :</strong> Aucune parcelle enregistrée dans ce dossier.';
+        return;
+      }
+
+      listBox.innerHTML = `<strong>Parcelles enregistrées (${pList.length}) :</strong>`;
+      pList.forEach((item, idx) => {
+        const areaM2 = Math.round(item.metrics?.areaM2 || 0).toLocaleString('fr-FR');
+        const bCount = (item.buildings || []).length;
+        const row = document.createElement('div');
+        row.className = 'saved-parcelle-row';
+        row.innerHTML = `
+          <div>
+            <strong>${formatParcelleLabel(item, idx)}</strong>
+            <div style="font-size:11.5px; color:#9a3412;">${areaM2} m² • ${bCount} bâti(s)</div>
+          </div>
+        `;
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn-danger';
+        delBtn.style.padding = '4px 8px';
+        delBtn.style.fontSize = '11.5px';
+        delBtn.textContent = '✕';
+        delBtn.title = 'Supprimer cette parcelle';
+        delBtn.onclick = () => removeSingleParcelleAt(idx);
+        row.appendChild(delBtn);
+        listBox.appendChild(row);
+      });
+    }
+
+    function openParcelleModal() {
+      activateIgnCadastreLayer();
+      const folder = getActiveFolder();
+      document.getElementById('parcelleTargetFolderName').innerText = folder.name;
+      renderDraftParcelleUI();
+      renderSavedParcellesListUI();
+      document.getElementById('parcelleStatusMsg').style.display = 'none';
+      document.getElementById('parcelleModal').style.display = 'flex';
+    }
+
+    function closeParcelleModal() {
+      document.getElementById('parcelleModal').style.display = 'none';
+    }
+
+    function setParcelleModalStatus(msg, isError = false) {
+      const el = document.getElementById('parcelleStatusMsg');
+      el.innerText = msg;
+      el.style.color = isError ? '#dc2626' : '#0f172a';
+      el.style.borderColor = isError ? '#fca5a5' : '#cbd5e1';
+      el.style.background = isError ? '#fef2f2' : '#f8fafc';
+      el.style.display = 'block';
+    }
+
+    function enablePickParcelleMode() {
+      cancelActiveDrawing();
+      activateIgnCadastreLayer();
+      closeParcelleModal();
+      mapClickMode = 'pick_parcelle';
+      const banner = document.getElementById('banner-mode');
+      banner.innerText = '👆 Cliquez sur une parcelle IGN pour la sélectionner';
+      banner.style.display = 'block';
+      map.getContainer().style.cursor = 'crosshair';
+    }
+
+    function pickParcelleAtMyGPS() {
+      activateIgnCadastreLayer();
+      setParcelleModalStatus('⏳ Acquisition de votre position GPS en cours...');
+      getCurrentLocation(
+        async (coords) => {
+          await fetchAndSelectParcelleAt(coords.lat, coords.lng, true);
+        },
+        (errMsg) => {
+          setParcelleModalStatus(`⚠️ ${errMsg || 'Position GPS indisponible.'} Cliquez sur la parcelle sur la carte.`, true);
+        }
+      );
+    }
+
+    async function fetchBuildingsForParcelle(parcelleFeature) {
+      try {
+        if (!parcelleFeature || !parcelleFeature.geometry) return [];
+        const geomParam = encodeURIComponent(JSON.stringify(parcelleFeature.geometry));
+        const res = await fetch(`https://apicarto.ign.fr/api/cadastre/batiment?geom=${geomParam}`);
+        if (!res.ok) return [];
+        const data = await res.json();
+        const features = data.features || [];
+
+        return features.filter(b => {
+          const rings = extractPolygonRings(b.geometry);
+          if (rings.length === 0 || rings[0].length === 0) return false;
+          const ring = rings[0];
+          const avgLng = ring.reduce((s, pt) => s + pt[0], 0) / ring.length;
+          const avgLat = ring.reduce((s, pt) => s + pt[1], 0) / ring.length;
+          return isPointInGeoJsonFeature(avgLng, avgLat, parcelleFeature) ||
+                 ring.some(pt => isPointInGeoJsonFeature(pt[0], pt[1], parcelleFeature));
+        });
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function computeParcelleMetrics(parcelleFeature) {
+      const rings = extractPolygonRings(parcelleFeature.geometry);
+      if (rings.length === 0) return { areaM2: 0, perimeterM: 0, edges: [] };
+
+      const outerRing = rings[0];
+      const refLat = outerRing.reduce((s, p) => s + p[1], 0) / outerRing.length;
+      const refLng = outerRing.reduce((s, p) => s + p[0], 0) / outerRing.length;
+
+      const ptsM = outerRing.map(p => ({
+        lat: p[1],
+        lng: p[0],
+        ...latLngToMeters(p[1], p[0], refLat, refLng)
+      }));
+
+      let doubleArea = 0;
+      let perimeterM = 0;
+      const edges = [];
+
+      for (let i = 0; i < ptsM.length - 1; i++) {
+        const p1 = ptsM[i];
+        const p2 = ptsM[i + 1];
+        doubleArea += (p1.x * p2.y - p2.x * p1.y);
+        const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        if (len > 0.05) {
+          perimeterM += len;
+          edges.push({
+            midLat: (p1.lat + p2.lat) / 2,
+            midLng: (p1.lng + p2.lng) / 2,
+            lengthM: len
+          });
+        }
+      }
+
+      const first = ptsM[0];
+      const last = ptsM[ptsM.length - 1];
+      if (first && last && (Math.abs(first.x - last.x) > 0.01 || Math.abs(first.y - last.y) > 0.01)) {
+        doubleArea += (last.x * first.y - first.x * last.y);
+        const len = Math.hypot(first.x - last.x, first.y - last.y);
+        if (len > 0.05) {
+          perimeterM += len;
+          edges.push({
+            midLat: (last.lat + first.lat) / 2,
+            midLng: (last.lng + first.lng) / 2,
+            lengthM: len
+          });
+        }
+      }
+
+      return { areaM2: Math.abs(doubleArea) / 2, perimeterM, edges };
+    }
+
+    async function fetchAndSelectParcelleAt(lat, lng, fromModal = false) {
+      activateIgnCadastreLayer();
+      try {
+        const geom = encodeURIComponent(JSON.stringify({
+          type: 'Point',
+          coordinates: [lng, lat]
+        }));
+        const res = await fetch(`https://apicarto.ign.fr/api/cadastre/parcelle?geom=${geom}`);
+        if (!res.ok) throw new Error('Erreur service cadastre IGN');
+        const data = await res.json();
+
+        if (!data.features || data.features.length === 0) {
+          const errMsg = 'Aucune parcelle cadastrale IGN trouvée à cet emplacement.';
+          if (fromModal) setParcelleModalStatus(`⚠️ ${errMsg}`, true);
+          else alert(errMsg);
+          return;
+        }
+
+        const feature = data.features[0];
+        if (fromModal) setParcelleModalStatus('⏳ Récupération du bâti de la parcelle...');
+        const buildings = await fetchBuildingsForParcelle(feature);
+        const metrics = computeParcelleMetrics(feature);
+
+        draftParcelle = { feature, buildings, metrics };
+        renderDraftParcelleUI();
+        renderSavedParcellesListUI();
+        document.getElementById('parcelleStatusMsg').style.display = 'none';
+        document.getElementById('parcelleModal').style.display = 'flex';
+      } catch (err) {
+        const errMsg = 'Impossible de récupérer la parcelle IGN (vérifiez votre connexion).';
+        if (fromModal) setParcelleModalStatus(`❌ ${errMsg}`, true);
+        else alert(errMsg);
+      }
+    }
+
+    function saveSelectedDraftParcelle() {
+      if (!draftParcelle) return;
+      const folder = getActiveFolder();
+      pushUndoSnapshot(`Ajout parcelle dans "${folder.name}"`);
+
+      if (!Array.isArray(folder.parcelles)) folder.parcelles = [];
+      folder.parcelles.push(draftParcelle);
+      draftParcelle = null;
+
+      saveAllData();
+      refreshFolderSelects();
+      renderDraftParcelleUI();
+      renderSavedParcellesListUI();
+      syncParcellesVisualsForActiveFolder(true);
+
+      if (document.getElementById('tableModal').style.display === 'flex') {
+        openTableModal();
+      }
+    }
+
+    function cancelDraftParcelle() {
+      draftParcelle = null;
+      renderDraftParcelleUI();
+    }
+
+    function removeSingleParcelleAt(idx) {
+      const folder = getActiveFolder();
+      const list = getActiveFolderParcelles();
+      if (!list[idx]) return;
+      pushUndoSnapshot(`Suppression parcelle #${idx + 1}`);
+      list.splice(idx, 1);
+      folder.parcelles = list;
+
+      saveAllData();
+      refreshFolderSelects();
+      renderSavedParcellesListUI();
+      syncParcellesVisualsForActiveFolder(false);
+
+      if (document.getElementById('tableModal').style.display === 'flex') {
+        openTableModal();
+      }
+    }
+
+    function resetParcelleLayersOnly() {
+      if (parcelleBorderLayer) {
+        map.removeLayer(parcelleBorderLayer);
+        parcelleBorderLayer = null;
+      }
+      if (parcelleBuildingsLayer) {
+        map.removeLayer(parcelleBuildingsLayer);
+        parcelleBuildingsLayer = null;
+      }
+      if (parcelleMeasurementsLayer) {
+        map.removeLayer(parcelleMeasurementsLayer);
+        parcelleMeasurementsLayer = null;
+      }
+    }
+
+    function syncParcellesVisualsForActiveFolder(shouldFitBounds = false) {
+      resetParcelleLayersOnly();
+      const pList = getActiveFolderParcelles();
+      const folder = getActiveFolder();
+      const triggerBtn = document.getElementById('parcelleDropdownBtn');
+      const triggerLabel = document.getElementById('parcelleBtnLabel');
+
+      if (pList.length === 0) {
+        triggerBtn.classList.remove('has-active-parcelle');
+        triggerLabel.innerText = 'Parcelles';
+        document.getElementById('parcelle-badge').style.display = 'none';
+        renderMarkers();
+        return;
+      }
+
+      const borderGroup = L.featureGroup();
+      const buildingsGroup = L.featureGroup();
+      parcelleMeasurementsLayer = L.layerGroup().addTo(map);
+
+      let totalAreaM2 = 0;
+      let totalBuildings = 0;
+
+      pList.forEach(item => {
+        if (!item || !item.feature) return;
+        const metrics = item.metrics || computeParcelleMetrics(item.feature);
+        totalAreaM2 += metrics.areaM2 || 0;
+        const bList = item.buildings || [];
+        totalBuildings += bList.length;
+
+        const bLayer = L.geoJSON(item.feature, {
+          style: {
+            color: '#0f172a',
+            weight: 3.5,
+            fillColor: '#f97316',
+            fillOpacity: 0.08
+          },
+          interactive: false
+        });
+        borderGroup.addLayer(bLayer);
+
+        if (bList.length > 0) {
+          const batLayer = L.geoJSON({ type: 'FeatureCollection', features: bList }, {
+            style: {
+              color: '#1e293b',
+              weight: 2,
+              fillColor: '#64748b',
+              fillOpacity: 0.72
+            },
+            interactive: false
+          });
+          buildingsGroup.addLayer(batLayer);
+        }
+
+        (metrics.edges || []).forEach(edge => {
+          if (edge.lengthM < 0.8) return;
+          const icon = L.divIcon({
+            className: '',
+            html: `<div class="edge-measure-label">${edge.lengthM.toFixed(1)} m</div>`,
+            iconSize: [54, 18],
+            iconAnchor: [27, 9]
+          });
+          L.marker([edge.midLat, edge.midLng], { icon, interactive: false }).addTo(parcelleMeasurementsLayer);
+        });
+      });
+
+      parcelleBorderLayer = borderGroup.addTo(map);
+      if (buildingsGroup.getLayers().length > 0) {
+        parcelleBuildingsLayer = buildingsGroup.addTo(map);
+      }
+
+      if (shouldFitBounds) {
+        const bounds = parcelleBorderLayer.getBounds();
+        if (bounds.isValid()) {
+          map.fitBounds(bounds, { padding: [55, 55], maxZoom: 21 });
+        }
+      }
+
+      triggerBtn.classList.add('has-active-parcelle');
+      triggerLabel.innerText = `${pList.length} parc.`;
+
+      const surfaceTxt = `${Math.round(totalAreaM2).toLocaleString('fr-FR')} m²`;
+      const badge = document.getElementById('parcelle-badge');
+      document.getElementById('parcelle-badge-text').innerText =
+        `📐 ${folder.name} • ${pList.length} parc. • ${surfaceTxt} • ${totalBuildings} bâti(s)`;
+      badge.style.display = 'flex';
+
+      renderMarkers();
+    }
+
+    function clearAllParcellesFromActiveFolder() {
+      const folder = getActiveFolder();
+      if (!folder || !Array.isArray(folder.parcelles) || folder.parcelles.length === 0) return;
+      pushUndoSnapshot(`Retrait des parcelles de "${folder.name}"`);
+      folder.parcelles = [];
+      draftParcelle = null;
+      saveAllData();
+      refreshFolderSelects();
+      renderDraftParcelleUI();
+      renderSavedParcellesListUI();
+      syncParcellesVisualsForActiveFolder(false);
+      if (document.getElementById('tableModal').style.display === 'flex') {
+        openTableModal();
+      }
+    }
+
+    function isPointInRing(lng, lat, ring) {
+      let inside = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const xi = ring[i][0], yi = ring[i][1];
+        const xj = ring[j][0], yj = ring[j][1];
+        const intersect = ((yi > lat) !== (yj > lat)) &&
+          (lng < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-12) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    function isPointInPolygonCoords(lng, lat, polyCoords) {
+      if (!polyCoords || polyCoords.length === 0) return false;
+      if (!isPointInRing(lng, lat, polyCoords[0])) return false;
+      for (let i = 1; i < polyCoords.length; i++) {
+        if (isPointInRing(lng, lat, polyCoords[i])) return false;
+      }
+      return true;
+    }
+
+    function isPointInGeoJsonFeature(lng, lat, feature) {
+      if (!feature || !feature.geometry) return true;
+      const g = feature.geometry;
+      if (g.type === 'Polygon') {
+        return isPointInPolygonCoords(lng, lat, g.coordinates);
+      }
+      if (g.type === 'MultiPolygon') {
+        return g.coordinates.some(poly => isPointInPolygonCoords(lng, lat, poly));
+      }
+      return true;
+    }
+
+    function updateGpsBadge(text, stateClass = '') {
+      const badge = document.getElementById('gps-accuracy-badge');
+      const label = document.getElementById('gps-accuracy-text');
+      if (!badge || !label) return;
+      badge.className = stateClass;
+      label.innerText = text;
+    }
+
+    function formatGeolocationError(err) {
+      if (!err) return 'Signal GPS indisponible.';
+      if (err.code === 1) {
+        return 'Permission GPS refusée. Activez « Position exacte » dans les réglages du navigateur.';
+      }
+      if (err.code === 2) {
+        return 'Position GPS introuvable (activez la localisation du téléphone).';
+      }
+      if (err.code === 3) {
+        return 'Délai GPS dépassé (éloignez-vous des murs ou réessayez).';
+      }
+      return err.message || 'Erreur GPS.';
+    }
+
+    function applyUserPosition(pos) {
+      const { latitude, longitude, accuracy } = pos.coords;
+      const acc = Math.round(accuracy || 0);
+      lastKnownCoords = {
+        lat: latitude,
+        lng: longitude,
+        accuracy: acc,
+        timestamp: Date.now()
+      };
+
+      if (userAccuracyCircle) map.removeLayer(userAccuracyCircle);
+      if (userMarker) map.removeLayer(userMarker);
+
+      if (acc > 0 && acc < 1500) {
+        userAccuracyCircle = L.circle([latitude, longitude], {
+          radius: acc,
+          color: '#2563eb',
+          weight: 1.5,
+          fillColor: '#3b82f6',
+          fillOpacity: 0.14,
+          interactive: false
+        }).addTo(map);
+      }
+
+      userMarker = L.circleMarker([latitude, longitude], {
+        radius: 8,
+        fillColor: '#ef4444',
+        color: '#ffffff',
+        weight: 3,
+        fillOpacity: 1
+      }).addTo(map).bindTooltip(`Vous (±${acc} m)`, { direction: 'top' });
+
+      const qualityClass = acc <= 15 ? 'gps-good' : (acc <= 50 ? 'gps-medium' : '');
+      updateGpsBadge(`GPS ±${acc} m`, qualityClass);
+
+      if (shouldCenterNextGpsFix) {
+        shouldCenterNextGpsFix = false;
+        const targetZoom = acc <= 30 ? 20 : 18;
+        map.setView([latitude, longitude], targetZoom);
+      }
+
+      return lastKnownCoords;
+    }
+
+    function startGpsWatch(centerOnFirstFix = false) {
+      if (!navigator.geolocation) {
+        updateGpsBadge('GPS non supporté', 'gps-error');
+        return;
+      }
+      if (centerOnFirstFix) {
+        shouldCenterNextGpsFix = true;
+      }
+      if (gpsWatchId !== null) return;
+
+      updateGpsBadge('Recherche GPS...', 'gps-medium');
+      gpsWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          applyUserPosition(pos);
+        },
+        (err) => {
+          updateGpsBadge('GPS indisponible', 'gps-error');
+          if (err && err.code === 1) {
+            stopGpsWatch(false);
+          }
+        },
+        {
+          enableHighAccuracy: true,
+          maximumAge: 2000,
+          timeout: 20000
+        }
+      );
+    }
+
+    function stopGpsWatch(updateText = true) {
+      if (gpsWatchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(gpsWatchId);
+        gpsWatchId = null;
+      }
+      if (updateText) {
+        updateGpsBadge('GPS en pause (appuyer)');
+      }
+    }
+
+    function getCurrentLocation(onSuccess, onFallback) {
+      if (!navigator.geolocation) {
+        onFallback('Géolocalisation non supportée sur ce navigateur.');
+        return;
+      }
+
+      startGpsWatch(false);
+
+      if (lastKnownCoords && (Date.now() - lastKnownCoords.timestamp) < 8000 && lastKnownCoords.accuracy <= 25) {
+        onSuccess(lastKnownCoords);
+        return;
+      }
+
+      updateGpsBadge('Acquisition GPS...', 'gps-medium');
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const coords = applyUserPosition(pos);
+          onSuccess(coords);
+        },
+        (errHigh) => {
+          if (errHigh && errHigh.code === 1) {
+            updateGpsBadge('Permission GPS refusée', 'gps-error');
+            onFallback(formatGeolocationError(errHigh));
+            return;
+          }
+
+          navigator.geolocation.getCurrentPosition(
+            (posLow) => {
+              const coords = applyUserPosition(posLow);
+              onSuccess(coords);
+            },
+            (errLow) => {
+              if (lastKnownCoords) {
+                onSuccess(lastKnownCoords);
+              } else {
+                updateGpsBadge('GPS indisponible', 'gps-error');
+                onFallback(formatGeolocationError(errLow));
+              }
+            },
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 30000 }
+          );
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 3000 }
+      );
+    }
+
+    function locateUser(showAlertOnError = true) {
+      shouldCenterNextGpsFix = true;
+      getCurrentLocation(
+        (coords) => {
+          shouldCenterNextGpsFix = false;
+          const targetZoom = coords.accuracy && coords.accuracy <= 30 ? 20 : 18;
+          map.setView([coords.lat, coords.lng], targetZoom);
+        },
+        (errMsg) => {
+          shouldCenterNextGpsFix = false;
+          if (showAlertOnError) {
+            alert(`${errMsg}\n\nAstuce téléphone :\n• iPhone (Safari) : Réglages > Confidentialité > Service de localisation > Safari > « Position exacte ».\n• Android (Chrome) : Appuyez sur le cadenas à gauche de l'adresse > Autorisations > Position.`);
+          }
+        }
+      );
+    }
+
+    function startPhotoAtCurrentLocation(source = 'camera') {
+      const btn = document.getElementById('photoBtn');
+      const originalHtml = btn.innerHTML;
+      btn.innerHTML = '<span>⏳</span><span>GPS...</span>';
+      const targetInputId = source === 'gallery' ? 'galleryInput' : 'cameraInput';
+
+      getCurrentLocation(
+        (coords) => {
+          btn.innerHTML = originalHtml;
+          currentPhotoCoords = { lat: coords.lat, lng: coords.lng, accuracy: coords.accuracy };
+          document.getElementById(targetInputId).click();
+        },
+        () => {
+          btn.innerHTML = originalHtml;
+          const fallbackCenter = lastKnownCoords || map.getCenter();
+          currentPhotoCoords = {
+            lat: fallbackCenter.lat,
+            lng: fallbackCenter.lng,
+            accuracy: lastKnownCoords ? lastKnownCoords.accuracy : null
+          };
+          document.getElementById(targetInputId).click();
+        }
+      );
+    }
+
+    function canvasToJpegFile(canvas, quality = 0.82) {
+      return new Promise((resolve) => {
+        canvas.toBlob(
+          (blob) => {
+            if (blob && blob.size > 0) {
+              resolve(new File([blob], 'plante.jpg', { type: 'image/jpeg' }));
+            } else {
+              resolve(null);
+            }
+          },
+          'image/jpeg',
+          quality
+        );
+      });
+    }
+
+    async function preparePhotoForPlantNet(file, maxDim = 1024, quality = 0.82) {
+      if (typeof createImageBitmap === 'function') {
+        try {
+          const bitmap = await createImageBitmap(file);
+          let { width, height } = bitmap;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(bitmap, 0, 0, width, height);
+          bitmap.close();
+
+          const jpegFile = await canvasToJpegFile(canvas, quality);
+          if (jpegFile) {
+            return {
+              file: jpegFile,
+              previewUrl: canvas.toDataURL('image/jpeg', 0.7),
+              error: null
+            };
+          }
+        } catch (_) {}
+      }
+
+      return new Promise((resolve) => {
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(file);
+
+        img.onload = async () => {
+          URL.revokeObjectURL(objectUrl);
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+
+          const jpegFile = await canvasToJpegFile(canvas, quality);
+          if (jpegFile) {
+            resolve({
+              file: jpegFile,
+              previewUrl: canvas.toDataURL('image/jpeg', 0.7),
+              error: null
+            });
+          } else {
+            resolve({ file: null, previewUrl: '', error: 'Conversion JPEG impossible sur ce téléphone.' });
+          }
+        };
+
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          const isHeic = /\.heic$|\.heif$/i.test(file.name || '') || /heic|heif/i.test(file.type || '');
+          resolve({
+            file: null,
+            previewUrl: '',
+            error: isHeic
+              ? 'Format photo HEIC non lisible par le navigateur mobile. Choisissez une photo JPEG depuis la galerie ou passez l’appareil photo en format Compatible/JPEG.'
+              : `Format d'image non supporté (${file.type || file.name || 'inconnu'}).`
+          });
+        };
+
+        img.src = objectUrl;
+      });
+    }
+
+    async function handlePhotoSelected(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const gpsText = currentPhotoCoords
+        ? `📍 Position : ${currentPhotoCoords.lat.toFixed(6)}, ${currentPhotoCoords.lng.toFixed(6)}${currentPhotoCoords.accuracy ? ` (±${Math.round(currentPhotoCoords.accuracy)} m)` : ' (centre carte)'}`
+        : '📍 Position non définie';
+
+      document.getElementById('photoGpsInfo').innerText = gpsText;
+      document.getElementById('customIdentifiedName').value = '';
+      document.getElementById('suggestionsList').innerHTML = '';
+      document.getElementById('corsHelpBox').style.display = 'none';
+      document.getElementById('identifyStatus').innerText = '⏳ Compression et conversion JPEG de la photo...';
+      document.getElementById('identifyModal').style.display = 'flex';
+      event.target.value = '';
+
+      const prepared = await preparePhotoForPlantNet(file);
+      if (!prepared.file) {
+        currentPhotoFileForApi = null;
+        document.getElementById('identifyStatus').innerText = `⚠️ ${prepared.error}`;
+        document.getElementById('currentOriginText').innerText = window.location.origin || 'inconnu';
+        document.getElementById('corsHelpBox').style.display = 'block';
+        return;
+      }
+
+      if (prepared.previewUrl) {
+        document.getElementById('photoPreview').src = prepared.previewUrl;
+      }
+      currentPhotoFileForApi = prepared.file;
+      await runPlantNetIdentification();
+    }
+
+    function closeIdentifyModal() {
+      document.getElementById('identifyModal').style.display = 'none';
+    }
+
+    async function runPlantNetIdentification() {
+      if (!currentPhotoFileForApi) return;
+      const statusEl = document.getElementById('identifyStatus');
+      const listEl = document.getElementById('suggestionsList');
+      const helpBox = document.getElementById('corsHelpBox');
+      const originTextEl = document.getElementById('currentOriginText');
+      const organ = document.getElementById('organSelect').value;
+
+      const sizeKo = Math.round(currentPhotoFileForApi.size / 1024);
+      statusEl.innerText = `🔍 Envoi vers Pl@ntNet (${sizeKo} Ko)...`;
+      listEl.innerHTML = '';
+      helpBox.style.display = 'none';
+
+      const directUrl = `https://my-api.plantnet.org/v2/identify/all?api-key=${encodeURIComponent(PLANTNET_API_KEY)}&lang=fr&nb-results=5`;
+      const targetUrl = PLANTNET_PROXY_URL
+        ? `${PLANTNET_PROXY_URL}${PLANTNET_PROXY_URL.includes('?') ? '&' : '?'}url=${encodeURIComponent(directUrl)}`
+        : directUrl;
+
+      try {
+        const formData = new FormData();
+        formData.append('images', currentPhotoFileForApi, 'plante.jpg');
+        formData.append('organs', organ);
+
+        const res = await fetch(targetUrl, {
+          method: 'POST',
+          body: formData
+        });
+
+        const rawText = await res.text();
+        let data = null;
+        try {
+          data = JSON.parse(rawText);
+        } catch (_) {}
+
+        if (!res.ok) {
+          const apiMsg = data?.message || rawText.slice(0, 160) || `HTTP ${res.status}`;
+          throw new Error(`HTTP ${res.status} — ${apiMsg}`);
+        }
+
+        const results = (data?.results || []).slice(0, 5);
+
+        if (results.length === 0) {
+          statusEl.innerText = 'Aucune espèce correspondante trouvée. Saisissez le nom manuellement ou changez de partie :';
+          return;
+        }
+
+        statusEl.innerText = 'Sélectionnez une espèce proposée par Pl@ntNet :';
+        results.forEach(item => {
+          const sciName = item.species?.scientificNameWithoutAuthor || item.species?.scientificName || 'Inconnu';
+          const commonNames = item.species?.commonNames || [];
+          const displayCommon = commonNames[0] || sciName;
+          const scorePct = Math.round((item.score || 0) * 100);
+
+          const card = document.createElement('div');
+          card.className = 'suggestion-card';
+          card.innerHTML = `
+            <div>
+              <strong>${displayCommon}</strong>
+              <div style="font-size:12px; color:#64748b; font-style:italic;">${sciName}${commonNames.length > 1 ? ` • ${commonNames.slice(1, 3).join(', ')}` : ''}</div>
+            </div>
+            <span class="score-pill">${scorePct}%</span>
+          `;
+          card.onclick = () => {
+            document.getElementById('customIdentifiedName').value = `${displayCommon} | ${sciName}`;
+            validateIdentifiedPlant();
+          };
+          listEl.appendChild(card);
+        });
+      } catch (err) {
+        const errMsg = err?.message || 'Erreur réseau';
+        statusEl.innerText = `⚠️ Pl@ntNet indisponible (${errMsg}). Saisissez le nom manuellement :`;
+        originTextEl.innerText = window.location.origin || 'origine inconnue';
+        helpBox.style.display = 'block';
+      }
+    }
+
+    function validateIdentifiedPlant() {
+      const raw = document.getElementById('customIdentifiedName').value.trim();
+      if (!raw) {
+        alert('Veuillez saisir ou sélectionner un nom de plante.');
+        return;
+      }
+      const parts = raw.split('|');
+      const common = (parts[0] || '').trim();
+      const latin = (parts[1] || '').trim();
+      const coords = currentPhotoCoords || map.getCenter();
+      closeIdentifyModal();
+      openNewPlantModal(coords.lat, coords.lng, common, latin);
+    }
+
+    function enableAddPlantMode() {
+      cancelActiveDrawing();
+      mapClickMode = 'add_plant';
+      const banner = document.getElementById('banner-mode');
+      banner.innerText = "👆 Cliquez sur la carte à l'endroit exact de la plante";
+      banner.style.display = 'block';
+      map.getContainer().style.cursor = 'crosshair';
+    }
+
+    function disableMapClickMode() {
+      mapClickMode = null;
+      document.getElementById('banner-mode').style.display = 'none';
+      if (!activeDrawTool) {
+        map.getContainer().style.cursor = '';
+      }
+    }
+
+    map.on('click', async (e) => {
+      closeAllDropdowns();
+
+      if (activeDrawTool) {
+        handleMapPointerClickForDrawing(e.latlng);
+        return;
+      }
+
+      if (!mapClickMode) return;
+      const mode = mapClickMode;
+      disableMapClickMode();
+
+      if (mode === 'add_plant') {
+        openNewPlantModal(e.latlng.lat, e.latlng.lng, '', '');
+      } else if (mode === 'pick_parcelle') {
+        await fetchAndSelectParcelleAt(e.latlng.lat, e.latlng.lng, false);
+      }
+    });
+
+    function renderMarkers() {
+      markersLayer.clearLayers();
+      const folderPlants = getActiveFolderPlants();
+
+      folderPlants.forEach(p => {
+        const isHighlighted = p.id === highlightedPlantId;
+        const color = categoryColors[p.category] || '#22c55e';
+        const displayName = p.commonName || p.name || p.latinName || 'Plante';
+        const circLabel = p.circumferenceCm ? ` (${p.circumferenceCm} cm)` : '';
+
+        if (p.category === 'Arbre' || p.category === 'Arbuste') {
+          const radiusM = getPlantRadiusMeters(p);
+          const circle = L.circle([p.lat, p.lng], {
+            radius: radiusM,
+            color: isHighlighted ? '#eab308' : color,
+            weight: isHighlighted ? 4 : 2.5,
+            fillColor: color,
+            fillOpacity: 0.22
+          }).bindTooltip(`${displayName}${circLabel}`, { permanent: true, direction: 'top', className: 'plant-label' });
+
+          circle.on('click', () => {
+            if (!activeDrawTool) openEditPlantModal(p.id);
+          });
+          markersLayer.addLayer(circle);
+        }
+
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="plant-dot ${isHighlighted ? 'highlighted' : ''}" style="width:16px; height:16px; background:${color};"></div>`,
+          iconSize: [16, 16],
+          iconAnchor: [8, 8]
+        });
+
+        const marker = L.marker([p.lat, p.lng], { icon, draggable: true });
+        if (p.category === 'Vivace') {
+          marker.bindTooltip(`${displayName}${circLabel}`, { permanent: true, direction: 'top', offset: [0, -8], className: 'plant-label' });
+        }
+
+        marker.on('click', () => {
+          if (!activeDrawTool) openEditPlantModal(p.id);
+        });
+        marker.on('dragstart', () => {
+          pushUndoSnapshot(`Déplacement "${displayName}"`);
+        });
+        marker.on('dragend', (ev) => {
+          const newPos = ev.target.getLatLng();
+          p.lat = newPos.lat;
+          p.lng = newPos.lng;
+          saveAllData();
+          renderMarkers();
+        });
+
+        markersLayer.addLayer(marker);
+      });
+    }
+
+    function switchTab(tabName) {
+      document.querySelectorAll('#plantModal .tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('#plantModal .tab-content').forEach(c => c.classList.remove('active'));
+      if (tabName === 'specs') {
+        document.querySelectorAll('#plantModal .tab')[0].classList.add('active');
+        document.getElementById('tab-specs').classList.add('active');
+      } else {
+        document.querySelectorAll('#plantModal .tab')[1].classList.add('active');
+        document.getElementById('tab-notes').classList.add('active');
+      }
+    }
+
+    function openNewPlantModal(lat, lng, prefillCommon, prefillLatin) {
+      switchTab('specs');
+      hideAutoFillStatus();
+      hideLocalSpeciesBox();
+      document.getElementById('webPhotoBox').style.display = 'none';
+
+      document.getElementById('modalTitle').innerText = '🌱 Nouvelle plante';
+      document.getElementById('plantId').value = '';
+      document.getElementById('plantLat').value = lat;
+      document.getElementById('plantLng').value = lng;
+      document.getElementById('plantCommonName').value = prefillCommon || '';
+      document.getElementById('plantLatinName').value = prefillLatin || '';
+      document.getElementById('plantCategory').value = 'Arbre';
+      document.getElementById('plantCircumferenceCm').value = 150;
+      document.getElementById('plantFolder').value = activeFolderId;
+      document.getElementById('flowerColor').value = '';
+      document.getElementById('flowerPeriod').value = '';
+      document.getElementById('foliageColor').value = '';
+      document.getElementById('soilType').value = '';
+      document.getElementById('personalNotes').value = '';
+      document.getElementById('coordsDisplay').innerText = `Coordonnées GPS : ${Number(lat).toFixed(6)}, ${Number(lng).toFixed(6)}`;
+      document.getElementById('deleteBtn').style.display = 'none';
+      renderAttachedPhotosInPlantModal();
+      updateCircRadiusPreview();
+      document.getElementById('plantModal').style.display = 'flex';
+
+      if (prefillCommon || prefillLatin) {
+        const entry = findLocalEntry(prefillCommon || prefillLatin);
+        if (entry) {
+          applyBotanicalEntryToForm(entry, prefillCommon ? 'from_common' : 'from_latin');
+        }
+        fetchLocalSpeciesList(prefillCommon || prefillLatin);
+        searchWebPlantPhoto(false, prefillLatin, prefillCommon);
+      }
+    }
+
+    function openEditPlantModal(plantId) {
+      const p = plants.find(item => item.id === plantId);
+      if (!p) return;
+
+      switchTab('specs');
+      hideAutoFillStatus();
+      hideLocalSpeciesBox();
+      document.getElementById('webPhotoBox').style.display = 'none';
+
+      const common = p.commonName || p.name || '';
+      const latin = p.latinName || '';
+
+      document.getElementById('modalTitle').innerText = `🌿 ${common || latin}`;
+      document.getElementById('plantId').value = p.id;
+      document.getElementById('plantLat').value = p.lat;
+      document.getElementById('plantLng').value = p.lng;
+      document.getElementById('plantCommonName').value = common;
+      document.getElementById('plantLatinName').value = latin;
+      document.getElementById('plantCategory').value = p.category;
+      document.getElementById('plantCircumferenceCm').value = p.circumferenceCm || '';
+      document.getElementById('plantFolder').value = p.folderId || activeFolderId;
+      document.getElementById('flowerColor').value = p.flowerColor || '';
+      document.getElementById('flowerPeriod').value = p.flowerPeriod || '';
+      document.getElementById('foliageColor').value = p.foliageColor || '';
+      document.getElementById('soilType').value = p.soilType || '';
+      document.getElementById('personalNotes').value = p.personalNotes || '';
+      document.getElementById('coordsDisplay').innerText = `Coordonnées GPS : ${Number(p.lat).toFixed(6)}, ${Number(p.lng).toFixed(6)}`;
+      document.getElementById('deleteBtn').style.display = 'inline-flex';
+      renderAttachedPhotosInPlantModal();
+      updateCircRadiusPreview();
+      document.getElementById('plantModal').style.display = 'flex';
+
+      if (common || latin) {
+        searchWebPlantPhoto(false, latin, common);
+      }
+    }
+
+    function closePlantModal() {
+      document.getElementById('plantModal').style.display = 'none';
+    }
+
+    function savePlant(event) {
+      event.preventDefault();
+      const id = document.getElementById('plantId').value;
+      const commonName = document.getElementById('plantCommonName').value.trim();
+      const latinName = document.getElementById('plantLatinName').value.trim();
+      const circVal = parseFloat(document.getElementById('plantCircumferenceCm').value);
+
+      pushUndoSnapshot(id ? `Modification "${commonName || latinName}"` : `Ajout "${commonName || latinName}"`);
+
+      const data = {
+        id: id || 'plant_' + Date.now(),
+        lat: parseFloat(document.getElementById('plantLat').value),
+        lng: parseFloat(document.getElementById('plantLng').value),
+        name: commonName || latinName,
+        commonName,
+        latinName,
+        category: document.getElementById('plantCategory').value,
+        circumferenceCm: !isNaN(circVal) && circVal > 0 ? circVal : '',
+        folderId: document.getElementById('plantFolder').value,
+        flowerColor: document.getElementById('flowerColor').value.trim(),
+        flowerPeriod: document.getElementById('flowerPeriod').value.trim(),
+        foliageColor: document.getElementById('foliageColor').value.trim(),
+        soilType: document.getElementById('soilType').value.trim(),
+        personalNotes: document.getElementById('personalNotes').value.trim(),
+        updatedAt: new Date().toISOString()
+      };
+
+      if (id) {
+        const idx = plants.findIndex(p => p.id === id);
+        if (idx !== -1) plants[idx] = data;
+      } else {
+        plants.push(data);
+      }
+
+      highlightedPlantId = data.id;
+      saveAllData();
+      renderMarkers();
+      closePlantModal();
+      map.setView([data.lat, data.lng], Math.max(map.getZoom(), 20));
+    }
+
+    function deletePlantById(plantId, askConfirm = true) {
+      const existing = plants.find(p => p.id === plantId);
+      if (!existing) return;
+      if (askConfirm && !confirm(`Supprimer "${existing.commonName || existing.name || 'cette plante'}" ?`)) return;
+
+      pushUndoSnapshot(`Suppression "${existing.commonName || existing.name || 'plante'}"`);
+      plants = plants.filter(p => p.id !== plantId);
+      if (highlightedPlantId === plantId) highlightedPlantId = null;
+      saveAllData();
+      refreshFolderSelects();
+      renderMarkers();
+
+      if (document.getElementById('tableModal').style.display === 'flex') {
+        renderTableFolderChips();
+        populateFlowerColorFilter();
+        applyTableFilters();
+      }
+    }
+
+    function deleteCurrentPlant() {
+      const id = document.getElementById('plantId').value;
+      if (!id) return;
+      deletePlantById(id, true);
+      closePlantModal();
+    }
+
+    let currentCategoryFilter = 'TOUS';
+
+    function openTableModal() {
+      const folder = getActiveFolder();
+      const suffix = (folder.parcelles || []).length > 0 ? ' (Plantes dans les parcelles)' : '';
+      document.getElementById('tableModalTitle').innerText = `📋 Inventaire & Dossiers — ${folder.name}${suffix}`;
+      renderTableFolderChips();
+      populateFlowerColorFilter();
+      applyTableFilters();
+      document.getElementById('tableModal').style.display = 'flex';
+    }
+
+    function closeTableModal() {
+      document.getElementById('tableModal').style.display = 'none';
+    }
+
+    function setCategoryFilter(category) {
+      currentCategoryFilter = category;
+      applyTableFilters();
+    }
+
+    function populateFlowerColorFilter() {
+      const select = document.getElementById('filterFlowerColor');
+      if (!select) return;
+      const previousVal = select.value;
+      const baseList = getActiveFolderPlants();
+
+      const colors = Array.from(new Set(
+        baseList
+          .map(p => (p.flowerColor || '').trim())
+          .filter(Boolean)
+      )).sort((a, b) => a.localeCompare(b, 'fr'));
+
+      select.innerHTML = '<option value="">Toutes couleurs</option>';
+      colors.forEach(col => {
+        const opt = document.createElement('option');
+        opt.value = col;
+        opt.textContent = col;
+        if (col === previousVal) opt.selected = true;
+        select.appendChild(opt);
+      });
+    }
+
+    function applyTableFilters() {
+      const tbody = document.getElementById('plantsTableBody');
+      tbody.innerHTML = '';
+
+      const flowerColorFilter = normalizeName(document.getElementById('filterFlowerColor')?.value || '');
+      const foliageFilter = normalizeName(document.getElementById('filterFoliage')?.value || '');
+      const soilFilter = normalizeName(document.getElementById('filterSoil')?.value || '');
+      const searchFilter = normalizeName(document.getElementById('filterSearch')?.value || '');
+
+      let list = getActiveFolderPlants();
+
+      if (currentCategoryFilter && currentCategoryFilter !== 'TOUS') {
+        list = list.filter(p => p.category === currentCategoryFilter);
+      }
+      if (flowerColorFilter) {
+        list = list.filter(p => normalizeName(p.flowerColor).includes(flowerColorFilter));
+      }
+      if (foliageFilter) {
+        list = list.filter(p => normalizeName(p.foliageColor).includes(foliageFilter));
+      }
+      if (soilFilter) {
+        list = list.filter(p => normalizeName(p.soilType).includes(soilFilter));
+      }
+      if (searchFilter) {
+        list = list.filter(p => {
+          const hay = normalizeName([p.commonName, p.name, p.latinName, p.personalNotes].filter(Boolean).join(' '));
+          return hay.includes(searchFilter);
+        });
+      }
+
+      if (list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:#64748b;">Aucune plante affichée pour cette sélection.</td></tr>';
+        return;
+      }
+
+      list.forEach(p => {
+        const tr = document.createElement('tr');
+        tr.className = 'clickable-row';
+        const badgeClass = p.category === 'Arbre' ? 'badge-arbre' : (p.category === 'Arbuste' ? 'badge-arbuste' : 'badge-vivace');
+        const floraison = [p.flowerColor, p.flowerPeriod].filter(Boolean).join(' • ') || '-';
+        const circTxt = p.circumferenceCm ? `${p.circumferenceCm} cm` : '-';
+        tr.innerHTML = `
+          <td><strong>${p.commonName || p.name || '-'}</strong></td>
+          <td style="font-style:italic;">${p.latinName || '-'}</td>
+          <td><span class="badge ${badgeClass}">${p.category}</span></td>
+          <td>${circTxt}</td>
+          <td>${floraison}</td>
+          <td>${p.foliageColor || '-'}</td>
+          <td>${p.soilType || '-'}</td>
+          <td>${p.personalNotes || '-'}</td>
+          <td></td>
+        `;
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn-danger';
+        delBtn.style.padding = '5px 8px';
+        delBtn.style.fontSize = '12px';
+        delBtn.textContent = '🗑️';
+        delBtn.title = 'Supprimer cette plante';
+        delBtn.onclick = (e) => {
+          e.stopPropagation();
+          deletePlantById(p.id, true);
+        };
+        tr.lastElementChild.appendChild(delBtn);
+
+        tr.onclick = () => {
+          highlightedPlantId = p.id;
+          renderMarkers();
+          closeTableModal();
+          map.setView([p.lat, p.lng], 21);
+        };
+        tbody.appendChild(tr);
+      });
+    }
+
+    function openExportPlanModal() {
+      document.getElementById('exportPlanModal').style.display = 'flex';
+    }
+
+    function closeExportPlanModal() {
+      document.getElementById('exportPlanModal').style.display = 'none';
+    }
+
+    function latLngToMeters(lat, lng, refLat, refLng) {
+      const metersPerLat = 111319.49;
+      const metersPerLng = 111319.49 * Math.cos(refLat * Math.PI / 180);
+      return {
+        x: (lng - refLng) * metersPerLng,
+        y: (lat - refLat) * metersPerLat
+      };
+    }
+
+    function extractPolygonRings(geometry) {
+      const rings = [];
+      if (!geometry) return rings;
+      if (geometry.type === 'Polygon') {
+        rings.push(geometry.coordinates[0]);
+      } else if (geometry.type === 'MultiPolygon') {
+        geometry.coordinates.forEach(poly => {
+          if (poly && poly[0]) rings.push(poly[0]);
+        });
+      }
+      return rings;
+    }
+
+    function getPlanExportData(scope = 'current') {
+      const folder = getActiveFolder();
+      const pList = getActiveFolderParcelles();
+      const includeParcelles = pList.length > 0;
+      const folderDrawings = getActiveFolderDrawings();
+
+      let items = plants.filter(p => p.folderId === folder.id);
+      if (includeParcelles) {
+        items = items.filter(p => isPointInsideAnyActiveParcelle(p.lng, p.lat));
+      }
+
+      const rings = [];
+      const buildingRings = [];
+      if (includeParcelles) {
+        pList.forEach(pItem => {
+          if (pItem?.feature?.geometry) {
+            extractPolygonRings(pItem.feature.geometry).forEach(r => rings.push(r));
+          }
+          if (Array.isArray(pItem?.buildings)) {
+            pItem.buildings.forEach(b => {
+              extractPolygonRings(b.geometry).forEach(r => buildingRings.push(r));
+            });
+          }
+        });
+      }
+
+      const coordsList = [];
+      rings.forEach(ring => {
+        ring.forEach(pt => coordsList.push({ lat: pt[1], lng: pt[0] }));
+      });
+      buildingRings.forEach(ring => {
+        ring.forEach(pt => coordsList.push({ lat: pt[1], lng: pt[0] }));
+      });
+      items.forEach(p => {
+        coordsList.push({ lat: p.lat, lng: p.lng });
+      });
+      folderDrawings.forEach(d => {
+        (d.points || []).forEach(pt => coordsList.push({ lat: pt.lat, lng: pt.lng }));
+      });
+
+      if (coordsList.length === 0) {
+        const c = map.getCenter();
+        coordsList.push({ lat: c.lat, lng: c.lng });
+      }
+
+      const refLat = coordsList.reduce((acc, c) => acc + c.lat, 0) / coordsList.length;
+      const refLng = coordsList.reduce((acc, c) => acc + c.lng, 0) / coordsList.length;
+
+      return { folder, pList, items, folderDrawings, rings, buildingRings, includeParcelles, refLat, refLng, scope };
+    }
+
+    function triggerDownloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function exportPlanImage(format = 'png', scope = 'current') {
+      const { folder, pList, items, folderDrawings, rings, buildingRings, includeParcelles, refLat, refLng } = getPlanExportData(scope);
+
+      const width = 1600;
+      const height = 1100;
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+
+      const projectedRings = rings.map(ring =>
+        ring.map(pt => latLngToMeters(pt[1], pt[0], refLat, refLng))
+      );
+
+      const projectedBuildingRings = buildingRings.map(ring =>
+        ring.map(pt => latLngToMeters(pt[1], pt[0], refLat, refLng))
+      );
+
+      const projectedDrawings = folderDrawings.map(d => ({
+        ...d,
+        pts: (d.points || []).map(pt => latLngToMeters(pt.lat, pt.lng, refLat, refLng))
+      }));
+
+      const projectedPlants = items.map(p => {
+        const pos = latLngToMeters(p.lat, p.lng, refLat, refLng);
+        const radiusMeters = getPlantRadiusMeters(p);
+        return { ...p, x: pos.x, y: pos.y, radiusMeters };
+      });
+
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      projectedRings.forEach(ring => {
+        ring.forEach(pt => {
+          if (pt.x < minX) minX = pt.x;
+          if (pt.x > maxX) maxX = pt.x;
+          if (pt.y < minY) minY = pt.y;
+          if (pt.y > maxY) maxY = pt.y;
+        });
+      });
+      projectedBuildingRings.forEach(ring => {
+        ring.forEach(pt => {
+          if (pt.x < minX) minX = pt.x;
+          if (pt.x > maxX) maxX = pt.x;
+          if (pt.y < minY) minY = pt.y;
+          if (pt.y > maxY) maxY = pt.y;
+        });
+      });
+      projectedDrawings.forEach(d => {
+        d.pts.forEach(pt => {
+          if (pt.x < minX) minX = pt.x;
+          if (pt.x > maxX) maxX = pt.x;
+          if (pt.y < minY) minY = pt.y;
+          if (pt.y > maxY) maxY = pt.y;
+        });
+      });
+      projectedPlants.forEach(p => {
+        if (p.x - p.radiusMeters < minX) minX = p.x - p.radiusMeters;
+        if (p.x + p.radiusMeters > maxX) maxX = p.x + p.radiusMeters;
+        if (p.y - p.radiusMeters < minY) minY = p.y - p.radiusMeters;
+        if (p.y + p.radiusMeters > maxY) maxY = p.y + p.radiusMeters;
+      });
+
+      if (!isFinite(minX)) {
+        minX = -15; maxX = 15; minY = -15; maxY = 15;
+      }
+
+      const spanX = Math.max(maxX - minX, 10);
+      const spanY = Math.max(maxY - minY, 10);
+      const pad = 120;
+      const scale = Math.min((width - pad * 2) / spanX, (height - pad * 2 - 60) / spanY);
+
+      const cx = width / 2;
+      const cy = (height + 40) / 2;
+      const midX = (minX + maxX) / 2;
+      const midY = (minY + maxY) / 2;
+
+      const toCanvasX = (mx) => cx + (mx - midX) * scale;
+      const toCanvasY = (my) => cy - (my - midY) * scale;
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 20px "Segoe UI", sans-serif';
+      const totalArea = pList.reduce((acc, item) => acc + (item.metrics?.areaM2 || 0), 0);
+      const parcelleTxt = includeParcelles
+        ? `${pList.length} parcelle(s) — ${Math.round(totalArea).toLocaleString('fr-FR')} m²`
+        : 'Plan général';
+      ctx.fillText(`Plan Botanique — ${folder.name} (${parcelleTxt})`, 36, 42);
+
+      if (includeParcelles && projectedBuildingRings.length > 0) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(100, 116, 139, 0.72)';
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 2.5;
+        projectedBuildingRings.forEach(ring => {
+          if (ring.length === 0) return;
+          ctx.beginPath();
+          ring.forEach((pt, idx) => {
+            const px = toCanvasX(pt.x);
+            const py = toCanvasY(pt.y);
+            if (idx === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          });
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+
+      if (includeParcelles && projectedRings.length > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 4;
+        projectedRings.forEach(ring => {
+          if (ring.length === 0) return;
+          ctx.beginPath();
+          ring.forEach((pt, idx) => {
+            const px = toCanvasX(pt.x);
+            const py = toCanvasY(pt.y);
+            if (idx === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          });
+          ctx.closePath();
+          ctx.stroke();
+
+          ctx.font = 'bold 13px "Segoe UI", sans-serif';
+          for (let i = 0; i < ring.length - 1; i++) {
+            const p1 = ring[i];
+            const p2 = ring[i + 1];
+            const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+            if (len < 0.8) continue;
+            const mx = toCanvasX((p1.x + p2.x) / 2);
+            const my = toCanvasY((p1.y + p2.y) / 2);
+            const label = `${len.toFixed(1)} m`;
+            const tw = ctx.measureText(label).width;
+            ctx.fillStyle = 'rgba(255,255,255,0.92)';
+            ctx.fillRect(mx - tw / 2 - 4, my - 10, tw + 8, 18);
+            ctx.strokeStyle = '#64748b';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(mx - tw / 2 - 4, my - 10, tw + 8, 18);
+            ctx.fillStyle = '#0f172a';
+            ctx.fillText(label, mx - tw / 2, my + 4);
+          }
+        });
+        ctx.restore();
+      }
+
+      projectedDrawings.forEach(d => {
+        if (!d.pts || d.pts.length === 0) return;
+        ctx.save();
+        ctx.strokeStyle = d.color || '#2563eb';
+        ctx.fillStyle = d.color || '#2563eb';
+        ctx.lineWidth = Math.max(d.weight || 3, 2);
+        if (d.dashed) ctx.setLineDash([10, 8]);
+
+        if (d.type === 'text') {
+          const p0 = d.pts[0];
+          ctx.font = 'bold 15px "Segoe UI", sans-serif';
+          ctx.fillText(d.label || '', toCanvasX(p0.x), toCanvasY(p0.y));
+        } else if (d.type === 'polygon' && d.pts.length >= 3) {
+          ctx.beginPath();
+          d.pts.forEach((pt, idx) => {
+            if (idx === 0) ctx.moveTo(toCanvasX(pt.x), toCanvasY(pt.y));
+            else ctx.lineTo(toCanvasX(pt.x), toCanvasY(pt.y));
+          });
+          ctx.closePath();
+          ctx.globalAlpha = 0.16;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          ctx.stroke();
+
+          if (d.label) {
+            const avgX = d.pts.reduce((s, p) => s + p.x, 0) / d.pts.length;
+            const avgY = d.pts.reduce((s, p) => s + p.y, 0) / d.pts.length;
+            ctx.font = 'bold 13px "Segoe UI", sans-serif';
+            ctx.fillText(d.label, toCanvasX(avgX), toCanvasY(avgY));
+          }
+        } else if (d.pts.length >= 2) {
+          ctx.beginPath();
+          d.pts.forEach((pt, idx) => {
+            if (idx === 0) ctx.moveTo(toCanvasX(pt.x), toCanvasY(pt.y));
+            else ctx.lineTo(toCanvasX(pt.x), toCanvasY(pt.y));
+          });
+          ctx.stroke();
+
+          if (d.label) {
+            const mid = d.pts[Math.floor(d.pts.length / 2)];
+            ctx.font = 'bold 13px "Segoe UI", sans-serif';
+            ctx.fillText(d.label, toCanvasX(mid.x) + 6, toCanvasY(mid.y) - 6);
+          }
+        }
+        ctx.restore();
+      });
+
+      projectedPlants.forEach(p => {
+        const px = toCanvasX(p.x);
+        const py = toCanvasY(p.y);
+        const rPx = Math.max(p.radiusMeters * scale, 10);
+        const strokeCol = categoryColors[p.category] || '#16a34a';
+        const labelTxt = `${p.commonName || p.name || 'Plante'}${p.circumferenceCm ? ` (${p.circumferenceCm}cm)` : ''}`;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(px, py, rPx, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(34, 197, 94, 0.22)';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = strokeCol;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(px, py, 4, 0, Math.PI * 2);
+        ctx.fillStyle = strokeCol;
+        ctx.fill();
+
+        ctx.font = 'bold 14px "Segoe UI", sans-serif';
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(labelTxt, px + rPx + 8, py + 5);
+        ctx.restore();
+      });
+
+      const mimeType = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+      const ext = format === 'jpeg' ? 'jpg' : 'png';
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const fileName = `Plan_${normalizeName(folder.name).replace(/\s+/g, '_') || 'parcelle'}_${scope}_${dateStr}.${ext}`;
+
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        triggerDownloadBlob(blob, fileName);
+      }, mimeType, 0.95);
+    }
+
+    function sanitizeDxfText(str) {
+      return String(str || '').replace(/[^ -~À-ÿ]/g, '').replace(/[\{\}]/g, '');
+    }
+
+    function exportPlanDXF(scope = 'current') {
+      const { folder, items, folderDrawings, rings, buildingRings, includeParcelles, refLat, refLng } = getPlanExportData(scope);
+
+      const lines = [
+        '0', 'SECTION',
+        '2', 'HEADER',
+        '0', 'ENDSEC',
+        '0', 'SECTION',
+        '2', 'TABLES',
+        '0', 'TABLE',
+        '2', 'LAYER',
+        '70', '9',
+        '0', 'LAYER', '2', 'PARCELLE', '70', '0', '62', '7', '6', 'CONTINUOUS',
+        '0', 'LAYER', '2', 'BATIMENTS', '70', '0', '62', '8', '6', 'CONTINUOUS',
+        '0', 'LAYER', '2', 'LIGNES_DESSIN', '70', '0', '62', '5', '6', 'CONTINUOUS',
+        '0', 'LAYER', '2', 'ZONES_DESSIN', '70', '0', '62', '6', '6', 'CONTINUOUS',
+        '0', 'LAYER', '2', 'COTATIONS', '70', '0', '62', '1', '6', 'CONTINUOUS',
+        '0', 'LAYER', '2', 'ARBRES', '70', '0', '62', '3', '6', 'CONTINUOUS',
+        '0', 'LAYER', '2', 'ARBUSTES', '70', '0', '62', '4', '6', 'CONTINUOUS',
+        '0', 'LAYER', '2', 'VIVACES', '70', '0', '62', '2', '6', 'CONTINUOUS',
+        '0', 'LAYER', '2', 'LABELS', '70', '0', '62', '7', '6', 'CONTINUOUS',
+        '0', 'ENDTAB',
+        '0', 'ENDSEC',
+        '0', 'SECTION',
+        '2', 'ENTITIES'
+      ];
+
+      if (includeParcelles && rings.length > 0) {
+        rings.forEach(ring => {
+          const pts = ring.map(pt => latLngToMeters(pt[1], pt[0], refLat, refLng));
+          if (pts.length > 1) {
+            lines.push(
+              '0', 'LWPOLYLINE',
+              '8', 'PARCELLE',
+              '90', String(pts.length),
+              '70', '1'
+            );
+            pts.forEach(p => {
+              lines.push('10', p.x.toFixed(3), '20', p.y.toFixed(3));
+            });
+
+            for (let i = 0; i < pts.length - 1; i++) {
+              const p1 = pts[i];
+              const p2 = pts[i + 1];
+              const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+              if (len < 0.8) continue;
+              lines.push(
+                '0', 'TEXT',
+                '8', 'COTATIONS',
+                '10', ((p1.x + p2.x) / 2).toFixed(3),
+                '20', ((p1.y + p2.y) / 2).toFixed(3),
+                '30', '0.0',
+                '40', '0.6',
+                '1', `${len.toFixed(2)} m`
+              );
+            }
+          }
+        });
+      }
+
+      if (includeParcelles && buildingRings.length > 0) {
+        buildingRings.forEach(ring => {
+          const pts = ring.map(pt => latLngToMeters(pt[1], pt[0], refLat, refLng));
+          if (pts.length > 1) {
+            lines.push(
+              '0', 'LWPOLYLINE',
+              '8', 'BATIMENTS',
+              '90', String(pts.length),
+              '70', '1'
+            );
+            pts.forEach(p => {
+              lines.push('10', p.x.toFixed(3), '20', p.y.toFixed(3));
+            });
+          }
+        });
+      }
+
+      folderDrawings.forEach(d => {
+        const pts = (d.points || []).map(pt => latLngToMeters(pt.lat, pt.lng, refLat, refLng));
+        if (pts.length === 0) return;
+
+        if (d.type === 'text') {
+          lines.push(
+            '0', 'TEXT',
+            '8', 'LABELS',
+            '10', pts[0].x.toFixed(3),
+            '20', pts[0].y.toFixed(3),
+            '30', '0.0',
+            '40', '0.75',
+            '1', sanitizeDxfText(d.label || '')
+          );
+        } else if (pts.length >= 2) {
+          const isClosed = d.type === 'polygon' && pts.length >= 3;
+          lines.push(
+            '0', 'LWPOLYLINE',
+            '8', isClosed ? 'ZONES_DESSIN' : 'LIGNES_DESSIN',
+            '90', String(pts.length),
+            '70', isClosed ? '1' : '0'
+          );
+          pts.forEach(p => {
+            lines.push('10', p.x.toFixed(3), '20', p.y.toFixed(3));
+          });
+
+          if (d.label) {
+            const refPt = pts[Math.floor(pts.length / 2)];
+            lines.push(
+              '0', 'TEXT',
+              '8', 'LABELS',
+              '10', refPt.x.toFixed(3),
+              '20', refPt.y.toFixed(3),
+              '30', '0.0',
+              '40', '0.65',
+              '1', sanitizeDxfText(d.label)
+            );
+          }
+        }
+      });
+
+      items.forEach(p => {
+        const pos = latLngToMeters(p.lat, p.lng, refLat, refLng);
+        const radius = getPlantRadiusMeters(p);
+        const layer = p.category === 'Arbre' ? 'ARBRES' : (p.category === 'Arbuste' ? 'ARBUSTES' : 'VIVACES');
+        const txt = `${p.commonName || p.name || 'Plante'}${p.latinName ? ` (${p.latinName})` : ''}`;
+
+        lines.push(
+          '0', 'CIRCLE',
+          '8', layer,
+          '10', pos.x.toFixed(3),
+          '20', pos.y.toFixed(3),
+          '30', '0.0',
+          '40', radius.toFixed(3)
+        );
+
+        lines.push(
+          '0', 'TEXT',
+          '8', 'LABELS',
+          '10', (pos.x + radius + 0.3).toFixed(3),
+          '20', pos.y.toFixed(3),
+          '30', '0.0',
+          '40', '0.8',
+          '1', sanitizeDxfText(txt)
+        );
+      });
+
+      lines.push(
+        '0', 'ENDSEC',
+        '0', 'EOF'
+      );
+
+      const dxfContent = lines.join('\r\n');
+      const blob = new Blob([dxfContent], { type: 'application/dxf' });
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const fileName = `Plan_${normalizeName(folder.name).replace(/\s+/g, '_') || 'parcelle'}_${scope}_${dateStr}.dxf`;
+      triggerDownloadBlob(blob, fileName);
+    }
+
+    function buildExcelWorkbook(scope = 'active') {
+      if (typeof XLSX === 'undefined') {
+        alert('Bibliothèque Excel indisponible (vérifiez votre connexion Internet).');
+        return null;
+      }
+
+      const wb = XLSX.utils.book_new();
+      const targetFolders = scope === 'all' ? folders : [getActiveFolder()];
+
+      targetFolders.forEach((folder, index) => {
+        let folderPlants = plants.filter(p => p.folderId === folder.id);
+        const pList = Array.isArray(folder.parcelles) ? folder.parcelles : [];
+        if (pList.length > 0) {
+          folderPlants = folderPlants.filter(p =>
+            pList.some(item => item && item.feature && isPointInGeoJsonFeature(p.lng, p.lat, item.feature))
+          );
+        }
+
+        const rows = folderPlants.map((p, idx) => ({
+          'N°': idx + 1,
+          'Dossier / Projet': folder.name,
+          'Nom commun (FR)': p.commonName || p.name || '',
+          'Nom latin': p.latinName || '',
+          'Catégorie (Strate)': p.category || '',
+          'Circonférence (cm)': p.circumferenceCm || '',
+          'Couleur de floraison': p.flowerColor || '',
+          'Période de floraison': p.flowerPeriod || '',
+          'Couleur du feuillage': p.foliageColor || '',
+          'Type de sol': p.soilType || '',
+          'Latitude (GPS)': p.lat ?? '',
+          'Longitude (GPS)': p.lng ?? '',
+          'Notes personnelles': p.personalNotes || ''
+        }));
+
+        if (rows.length === 0) {
+          rows.push({
+            'N°': '',
+            'Dossier / Projet': folder.name,
+            'Nom commun (FR)': 'Aucune plante enregistrée',
+            'Nom latin': '',
+            'Catégorie (Strate)': '',
+            'Circonférence (cm)': '',
+            'Couleur de floraison': '',
+            'Période de floraison': '',
+            'Couleur du feuillage': '',
+            'Type de sol': '',
+            'Latitude (GPS)': '',
+            'Longitude (GPS)': '',
+            'Notes personnelles': ''
+          });
+        }
+
+        const ws = XLSX.utils.json_to_sheet(rows);
+        ws['!cols'] = [
+          { wch: 5 }, { wch: 22 }, { wch: 26 }, { wch: 26 }, { wch: 16 },
+          { wch: 18 }, { wch: 22 }, { wch: 20 }, { wch: 24 }, { wch: 30 },
+          { wch: 14 }, { wch: 14 }, { wch: 36 }
+        ];
+
+        let safeSheetName = (folder.name || `Dossier_${index + 1}`)
+          .replace(/[\/\\?*\[\]:]/g, ' ')
+          .trim()
+          .substring(0, 31) || `Dossier_${index + 1}`;
+        if (wb.SheetNames.includes(safeSheetName)) {
+          safeSheetName = `${safeSheetName.substring(0, 27)}_${index + 1}`;
+        }
+
+        XLSX.utils.book_append_sheet(wb, ws, safeSheetName);
+      });
+
+      return wb;
+    }
+
+    function exportToExcel(scope = 'active') {
+      const wb = buildExcelWorkbook(scope);
+      if (!wb) return;
+
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const fileName = scope === 'all'
+        ? `Releve_Botanique_Tous_Dossiers_${dateStr}.xlsx`
+        : `Releve_Botanique_${normalizeName(getActiveFolder().name).replace(/\s+/g, '_') || 'dossier'}_${dateStr}.xlsx`;
+
+      XLSX.writeFile(wb, fileName);
+    }
+
+    refreshFolderSelects();
+    refreshUndoButton();
+    setBackgroundOpacity(100);
+    syncParcellesVisualsForActiveFolder(true);
+    renderDrawings();
+    refreshPhotoBankState();
+    map.invalidateSize();
+
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: 'geolocation' }).then((status) => {
+        if (status.state === 'granted') {
+          startGpsWatch(getActiveFolderParcelles().length === 0);
+        }
+      }).catch(() => {});
+    }
+
+    window.addEventListener('resize', () => {
+      setTimeout(() => map.invalidateSize(), 120);
+    });
+    window.addEventListener('orientationchange', () => {
+      setTimeout(() => map.invalidateSize(), 250);
+    });
+  </script>
+</body>
+</html>
